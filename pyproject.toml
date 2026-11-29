@@ -10,6 +10,19 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
+keywords = [
+    "llm", "agent", "preference elicitation", "clarifying questions", "information gain",
+    "bayesian", "recommender",
+]  # fmt: skip
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "httpx>=0.27",
     "matplotlib>=3.8",
@@ -23,6 +36,11 @@ dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
 elicitor = "elicitor.cli:main"
+
+[project.urls]
+Repository = "https://github.com/LhyJason/elicitor"
+Documentation = "https://github.com/LhyJason/elicitor/blob/main/docs/SPEC.md"
+Issues = "https://github.com/LhyJason/elicitor/issues"
 
 [tool.setuptools.dynamic]
 version = { attr = "elicitor.__version__" }

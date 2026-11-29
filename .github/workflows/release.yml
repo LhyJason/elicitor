@@ -1,0 +1,56 @@
+name: Release
+
+# Builds the sdist and the wheel of a published GitHub release, checks them, and uploads them to
+# PyPI with trusted publishing (no token in the repo; SPEC Q22). PyPI must list this repo, this
+# workflow file and the `pypi` environment as a publisher of the `elicitor` project.
+# `workflow_dispatch` re-runs it by hand, on a tag picked as the ref.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - name: the version matches the tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          ls dist
+          test -f "dist/elicitor-${GITHUB_REF_NAME#v}-py3-none-any.whl" \
+            || { echo "tag $GITHUB_REF_NAME does not match the package version"; exit 1; }
+      - name: the wheel runs the demo outside the repo
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl
+          cd "$RUNNER_TEMP"
+          printf 'somewhere hot\nthe beach\n\n' | "$RUNNER_TEMP/venv/bin/elicitor" demo --budget 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/elicitor
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
