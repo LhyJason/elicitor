@@ -7,6 +7,15 @@ open models served locally or on a GPU cluster; no paid API is needed.
 
 Inspired by an EECS 545 team project.
 
+```bash
+pip install elicitor
+elicitor demo        # answer the agent's questions yourself; no LLM needed
+```
+
+To use it from your own code, see [Use it in your own code](https://github.com/LhyJason/elicitor#use-it-in-your-own-code).
+[Elicitor-Distill](https://github.com/LhyJason/elicitor-distill) replaces the agent's 32B updater
+and the 70B judge with fine-tuned 0.6B to 4B models, so the LLM updater runs on a laptop GPU.
+
 ## How it works
 
 The domain is trip planning: 9 slots (climate, setting, pace, lodging, food, activity, transport,
@@ -30,7 +39,7 @@ One episode is a dialogue of at most K questions:
    against the true preferences: regret, hit@k and constraint violations.
 
 Question wording is a template by default; LLM rewording is one ablation. The full design and
-every decision taken along the way are in [docs/SPEC.md](docs/SPEC.md).
+every decision taken along the way are in [docs/SPEC.md](https://github.com/LhyJason/elicitor/blob/main/docs/SPEC.md).
 
 ## Results
 
@@ -39,7 +48,7 @@ Full run: 12 arms × 48 evaluation personas × 5 replicates at K = 3, 5 and 8 (8
 calls and no parse failures. Each metric is averaged over a persona's replicates first; arms are
 compared with paired Wilcoxon tests over the 48 personas with Holm correction. The hypotheses
 were frozen before the run (SPEC Q13). Complete tables:
-[results_summary/m5_full/results.md](results_summary/m5_full/results.md).
+[results_summary/m5_full/results.md](https://github.com/LhyJason/elicitor/blob/main/results_summary/m5_full/results.md).
 
 At K = 5 (95 % bootstrap CIs in the full table):
 
@@ -57,7 +66,7 @@ Mass on truth is the mean probability the belief puts on the true value of each 
 primary metric); MAP accuracy is the share of slots whose most probable value is the true one;
 violations count the constraint slots the top recommendation breaks (0 to 2).
 
-![Probability on the true value per turn, K = 5](docs/figures/m5_full/curve_mass_on_truth_K5.png)
+![Probability on the true value per turn, K = 5](https://raw.githubusercontent.com/LhyJason/elicitor/main/docs/figures/m5_full/curve_mass_on_truth_K5.png)
 
 What held and what did not:
 
@@ -90,13 +99,13 @@ What held and what did not:
   vague answers, does not appear on mass on truth. It does appear on MAP accuracy: at K = 8 the
   gain is +0.15 to +0.20 for vague and rambling answers, +0.08 to +0.14 for direct ones and about
   +0.01 for indifferent ones. Tables:
-  [styles.csv](results_summary/m5_full/styles.csv).
+  [styles.csv](https://github.com/LhyJason/elicitor/blob/main/results_summary/m5_full/styles.csv).
 - **H4, a better final belief goes with lower regret: holds, weakly, for mass on truth.** Across
   the 240 episodes of each arm and budget, the Spearman correlation between final mass on truth
   and regret is negative in 33 of 34 cases (−0.05 to −0.35; the exception is +0.10). MAP accuracy
   is not related to regret (−0.19 to +0.25), which fits the LLM updater raising MAP accuracy
   without lowering regret. Tables:
-  [correlations.csv](results_summary/m5_full/correlations.csv).
+  [correlations.csv](https://github.com/LhyJason/elicitor/blob/main/results_summary/m5_full/correlations.csv).
 - **Phrasing:** LLM rewording of the questions changes nothing measurable (largest difference
   −0.006 mass on truth, not significant).
 
@@ -114,7 +123,7 @@ the item's attribute list, and a short trip plan written by either model. Two pa
 also compared head to head, in both orders. That is about 2,000 LLM calls, 42 minutes on 4 A40
 GPUs, with no failed calls and no parse failures. The hypotheses were frozen before any judge
 call (SPEC Q13); the tests are as above. Complete tables:
-[results_summary/m7_judge/results.md](results_summary/m7_judge/results.md).
+[results_summary/m7_judge/results.md](https://github.com/LhyJason/elicitor/blob/main/results_summary/m7_judge/results.md).
 
 - **J1, the judge tracks utility: holds.** Spearman correlation 0.87 [0.83, 0.91] for the main
   judge on the list, and 0.74 to 0.82 for the other judge and presentation combinations.
@@ -140,9 +149,11 @@ call (SPEC Q13); the tests are as above. Complete tables:
   10. On the list, the agent's model gives items of utility below 0.6 and the random items 0.6 to
   0.8 points more.
 
-![Mean judge score against true utility](docs/figures/m7_judge/score_vs_utility.png)
+![Mean judge score against true utility](https://raw.githubusercontent.com/LhyJason/elicitor/main/docs/figures/m7_judge/score_vs_utility.png)
 
 ## Quick start
+
+From a clone of the repo:
 
 ```bash
 pip install -e .
@@ -240,4 +251,4 @@ CI runs the tests and the no-LLM and mock suites on Linux and Windows.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](https://github.com/LhyJason/elicitor/blob/main/LICENSE).
