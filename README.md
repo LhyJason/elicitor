@@ -185,8 +185,11 @@ client = build_client(config.llm, config.prompts_dir, "llm_cache.sqlite")
 session = Session.from_config(config, updater="llm", client=client)
 ```
 
-The travel domain's schema, catalog and prompts ship with the package. The prompts are written
-for travel; a new domain needs its own `schema.toml` and prompt files (see `data/travel/`).
+The travel domain's schema, catalog and prompts ship with the package. A domain of your own
+needs only a `schema.toml`: `elicitor new-domain` writes a commented one, `elicitor check-domain`
+checks it, and every LLM role falls back to a generic prompt worded from the schema. See
+[Your own domain](https://github.com/LhyJason/elicitor/blob/main/docs/DOMAINS.md). This is on
+`main` and comes with 0.2.0; the 0.1.0 on PyPI still needs a domain's own prompt files.
 
 ## Running the full experiment
 
