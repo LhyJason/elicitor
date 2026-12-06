@@ -6,6 +6,30 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 
 ## [Unreleased]
 
+### Added
+
+- **Your own domain from one file.** A domain folder needs only a `schema.toml`. Every LLM role
+  falls back, one role at a time, to a generic prompt that ships with the package and is worded
+  from the schema and its optional `[wording]` table. See
+  [Your own domain](https://github.com/LhyJason/elicitor/blob/main/docs/DOMAINS.md).
+- **`elicitor new-domain`** writes a commented `schema.toml` to start from, and
+  **`elicitor check-domain`** finds mistakes in a domain folder and runs a short dialogue on it.
+- **Catalog from a CSV.** `load_catalog_csv` reads your own items from a CSV file.
+- **`elicitor calibrate --generic`** reads every calibration answer with the domain's own
+  `update` prompt and with the generic one, and reports the paired difference per question type.
+
+### Checked
+
+- On the travel domain's 12 development personas, with qwen3:32b as the reader, the generic
+  `update` prompt reads an answer as its true outcome with an estimated probability of
+  0.994 / 0.950 / 0.875 (open / choice / yes-no questions), against 0.994 / 0.970 / 0.838 for
+  travel's own prompt, with no parse failure. The bar, set before measuring, was
+  0.96 / 0.94 / 0.82 (SPEC, decision Q26).
+
+### Unchanged
+
+- The travel domain's data, prompts, outputs and run fingerprints.
+
 ## [0.1.0] - 2026-11-29
 
 The first release of Elicitor: an LLM agent that learns what a user wants by asking a few
