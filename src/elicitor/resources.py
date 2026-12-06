@@ -1,4 +1,5 @@
-"""Files that ship with the package: the travel domain and the demo experiment file (SPEC Q21).
+"""Files that ship with the package: the travel domain and the demo experiment file (SPEC Q21),
+and the generic prompts a domain falls back to (SPEC Q24).
 
 In a wheel they sit under `elicitor/bundled/`, laid out as in the repo (`data/<domain>/`,
 `experiments/demo.toml`), so the demo file's relative `data_dir` resolves the same way. In a
@@ -31,3 +32,23 @@ def domain_dir(domain: str = "travel") -> Path:
     if not (path / "schema.toml").is_file():
         raise FileNotFoundError(f"no domain {domain!r} ships with the package: {path}")
     return path
+
+
+STYLES_FILE = "styles.toml"
+
+
+def generic_prompts_dir() -> Path:
+    """The generic prompts and answer styles (`elicitor/prompts/`, in a checkout and a wheel)."""
+    return Path(__file__).resolve().parent / "prompts"
+
+
+def prompt_file(prompts_dir: str | Path, filename: str) -> Path:
+    """A domain's own prompt file (`<role>.txt` or `styles.toml`) when it has one, else the
+    generic one (SPEC Q24)."""
+    own = Path(prompts_dir) / filename
+    return own if own.is_file() else generic_prompts_dir() / filename
+
+
+def is_generic(path: str | Path) -> bool:
+    """True for a file from the package's generic prompts."""
+    return Path(path).resolve().parent == generic_prompts_dir()

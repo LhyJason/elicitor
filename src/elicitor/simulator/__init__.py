@@ -34,9 +34,11 @@ def make_simulator(
     if kind == "oracle":
         return OracleSimulator(schema, **params)
     if kind == "llm":
+        from elicitor.resources import STYLES_FILE, prompt_file
         from elicitor.simulator.llm import LLMSimulator, load_styles
 
         if client is None or prompts_dir is None:
             raise ValueError("the llm simulator needs an LLM client and a prompts folder")
-        return LLMSimulator(schema, client, load_styles(Path(prompts_dir) / "styles.toml"))
+        # The domain's styles, else the generic ones (SPEC Q24).
+        return LLMSimulator(schema, client, load_styles(prompt_file(prompts_dir, STYLES_FILE)))
     raise ValueError(f"unknown simulator {kind!r}; choose from ['llm', 'oracle']")

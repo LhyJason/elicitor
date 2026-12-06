@@ -2,7 +2,7 @@
 
 Subcommands (run, analyze, health, demo) are added milestone by milestone; see docs/SPEC.md §16.
 M1 added `run` and `make-data`, M4 `analyze` and `health`, M5 `calibrate` and `make-backstories`,
-M6 `demo`, M7 `judge` and `judge-report`.
+M6 `demo`, M7 `judge` and `judge-report`, M11 `new-domain` and `check-domain`.
 """
 
 import argparse
@@ -93,6 +93,12 @@ def build_parser() -> argparse.ArgumentParser:
     data.add_argument(
         "--check", action="store_true", help="only check that the files match the generator"
     )
+
+    new = sub.add_parser("new-domain", help="write a commented schema.toml to start a domain")
+    new.add_argument("domain_dir", type=Path, help="domain folder to create, e.g. data/dinner")
+
+    check = sub.add_parser("check-domain", help="check a domain folder before running on it")
+    check.add_argument("domain_dir", type=Path, help="domain folder, e.g. data/dinner")
     return parser
 
 
@@ -172,6 +178,7 @@ def cmd_make_backstories(args: argparse.Namespace) -> int:
     from elicitor.experiments.config import load_config
     from elicitor.llm import build_client
     from elicitor.personas import BACKSTORIES, load_personas
+    from elicitor.resources import STYLES_FILE, prompt_file
     from elicitor.schema import load_schema
     from elicitor.simulator.llm import load_styles
 
@@ -187,7 +194,7 @@ def cmd_make_backstories(args: argparse.Namespace) -> int:
             client,
             load_schema(config.schema_path),
             load_personas(config.personas_path),
-            load_styles(config.prompts_dir / "styles.toml"),
+            load_styles(prompt_file(config.prompts_dir, STYLES_FILE)),
             path,
             workers=args.workers,
             progress=print,
@@ -294,6 +301,31 @@ def cmd_make_data(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_new_domain(args: argparse.Namespace) -> int:
+    from elicitor.domains import new_domain
+
+    try:
+        path = new_domain(args.domain_dir)
+    except FileExistsError as exc:
+        print(f"error: {exc}; not overwritten", file=sys.stderr)
+        return 2
+    folder = args.domain_dir.as_posix()
+    print(f"wrote {path}")
+    print("Next: edit the slots, then")
+    print(f"  elicitor check-domain {folder}")
+    print(f"  elicitor make-data {folder}")
+    print("No prompt files are needed: every role falls back to a generic prompt.")
+    return 0
+
+
+def cmd_check_domain(args: argparse.Namespace) -> int:
+    from elicitor.domains import check_domain
+
+    report = check_domain(args.domain_dir)
+    print(report.text())
+    return 0 if report.ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -315,5 +347,9 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_judge(args)
     if args.command == "judge-report":
         return cmd_judge_report(args)
+    if args.command == "new-domain":
+        return cmd_new_domain(args)
+    if args.command == "check-domain":
+        return cmd_check_domain(args)
     parser.print_help()
     return 0

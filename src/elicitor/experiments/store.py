@@ -23,7 +23,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from elicitor import __version__
+from elicitor import __version__, resources
 from elicitor.experiments.config import ExperimentConfig
 
 STATE = "run_state.json"
@@ -42,6 +42,28 @@ class FingerprintMismatch(RuntimeError):
 
 def cell_id(arm: str, replicate: int) -> str:
     return f"{arm}__r{replicate}"
+
+
+def prompt_files_read(config: ExperimentConfig) -> list[str]:
+    """The prompt files (`<role>.txt`, `styles.toml`) a run reads, from its arms and simulator."""
+    files = set()
+    if config.simulator.get("kind") == "llm":
+        files |= {"simulate.txt", resources.STYLES_FILE}
+    for arm in config.arms:
+        if arm.updater == "llm":
+            files.add("update.txt")
+        if arm.phraser == "llm":
+            files.add("phrase.txt")
+        if arm.selector == "eig_mc":
+            files |= {"imagine.txt", "update.txt"}  # imagined answers are read by the updater
+    return sorted(files)
+
+
+def packaged_prompts(config: ExperimentConfig) -> list[Path]:
+    """The generic prompt files a run reads: those it needs that the domain does not have
+    (SPEC Q24)."""
+    paths = (resources.prompt_file(config.prompts_dir, name) for name in prompt_files_read(config))
+    return [path for path in paths if resources.is_generic(path)]
 
 
 def fingerprint(config: ExperimentConfig, max_personas: int | None) -> str:
@@ -71,6 +93,11 @@ def fingerprint(config: ExperimentConfig, max_personas: int | None) -> str:
         if path.relative_to(domain_dir).as_posix() in JUDGE_PROMPTS:
             continue
         h.update(path.relative_to(domain_dir).as_posix().encode() + b"\0")
+        h.update(hashlib.sha256(path.read_bytes()).digest())
+    # The generic prompts the run reads, after the domain's files (SPEC Q24). A run that reads
+    # none (travel has all its own) adds nothing, so its fingerprint is what it was before.
+    for path in packaged_prompts(config):
+        h.update(f"package:prompts/{path.name}".encode() + b"\0")
         h.update(hashlib.sha256(path.read_bytes()).digest())
     return h.hexdigest()
 

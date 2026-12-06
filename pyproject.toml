@@ -47,7 +47,8 @@ version = { attr = "elicitor.__version__" }
 
 # The travel domain and the demo file go into the wheel under elicitor/bundled/, from where they
 # are in the repo (SPEC Q21; `elicitor.resources` finds them). The package list is explicit
-# because of that mapping: a new subpackage has to be added here.
+# because of that mapping: a new subpackage has to be added here. The generic prompts (SPEC Q24)
+# are data of the `elicitor` package itself, in src/elicitor/prompts/.
 [tool.setuptools]
 packages = [
     "elicitor",
@@ -67,6 +68,7 @@ packages = [
 "elicitor.bundled.experiments" = "experiments"
 
 [tool.setuptools.package-data]
+"elicitor" = ["prompts/*"]
 "elicitor.bundled.data" = ["*/*", "*/prompts/*"]
 "elicitor.bundled.experiments" = ["demo.toml"]
 

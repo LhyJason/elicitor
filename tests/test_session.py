@@ -200,6 +200,11 @@ def test_pyproject_lists_every_package():
     data = TRAVEL.parent
     matched = {p for pattern in patterns for p in data.glob(pattern) if p.is_file()}
     assert matched >= {p for p in TRAVEL.rglob("*") if p.is_file()}
+    # The generic prompts (SPEC Q24) are package data of `elicitor` itself.
+    prompts = src / "elicitor" / "prompts"
+    patterns = setuptools["package-data"]["elicitor"]
+    matched = {p for pattern in patterns for p in prompts.parent.glob(pattern) if p.is_file()}
+    assert matched >= set(prompts.iterdir()) and len(list(prompts.iterdir())) == 9
 
 
 def test_public_names_and_a_light_import():
