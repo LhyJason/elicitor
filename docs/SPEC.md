@@ -32,6 +32,8 @@ The code is written from this file. A changed decision is recorded here before t
 | Q21 | Use from other code | a `Session` class driven by the caller; the travel domain ships in the wheel | settled |
 | Q22 | First release | 0.1.0 on GitHub and on PyPI by trusted publishing | settled |
 | Q23 | README first screen | badges, demo output and the K = 5 table up front; full results in `docs/RESULTS.md`; `CHANGELOG.md`, `CITATION.cff` | settled |
+| Q24 | Prompts for any domain | per-role fallback to generic prompts in the package, worded from the schema | settled |
+| Q25 | Starting a domain | `new-domain` and `check-domain` commands; a domain's own catalog from a CSV | settled |
 
 **Also fixed:** Python 3.12. No paid LLM APIs: every role runs on Ollama (local or on a Slurm GPU
 node) or on a deterministic mock. English README with results. Sole author.
@@ -100,6 +102,79 @@ description = "what this slot means, used in prompts"
 can break it (§10): `"at_most"` (the item must not lie in a higher bin than the user's, e.g. the
 budget) or `"exact"` (the item must lie in the user's bin, e.g. trip length; the default).
 Only ordinal slots are constraints.
+
+> **Decision Q24 — prompts for any domain (M11).** Until M10 a domain had to bring all eight
+> prompt files and `styles.toml` (§14), all written for travel, and the `update` role's
+> no-preference note named "the traveller" in code. Options: (A) leave it, so a new domain
+> copies travel's prompts and rewrites them; (B) generic prompts shipped in the package, used
+> per role when the domain has no file of its own, worded from the schema; (C) an LLM writes a
+> domain's prompts from its schema. *Chosen* B. C is postponed to 0.3.
+>
+> *In detail.*
+> - Each role reads `data/<domain>/prompts/<role>.txt` when that file exists, otherwise the
+>   generic `src/elicitor/prompts/<role>.txt` (installed as `elicitor/prompts/`); `styles.toml`
+>   falls back the same way. A domain may override any subset of the nine files or none.
+>   Travel has all nine, so it reads exactly the files it read before.
+> - A role's prompt is read on its first call, not when the client is built: a run that only
+>   uses the LLM updater reads `update.txt` and nothing else, and a broken file only fails the
+>   roles that use it.
+> - Optional `[wording]` table in `schema.toml`: `user` (default "user"), `agent` (default
+>   "assistant") and `item` (default "option"). Every prompt, generic or the domain's own, can
+>   use these placeholders, filled from the schema: `$user_noun`, `$agent_noun`, `$item_noun`,
+>   `$domain_description` (the schema's `description`; when empty, "Helping the <user> choose
+>   the right <item>."), `$topic_list` (the slot names, comma-separated) and `$near_miss_rule`
+>   (a rule line naming the ordinal slots, "For a, b, a near miss is better than a far miss.";
+>   empty when there are none). The names are not `$user` or `$item`: `$item` is already the
+>   item lines of the `plan` and `judge` prompts. On a clash the call's own context wins (there
+>   is none today). Placeholders a template does not use are ignored, so travel's rendered
+>   messages, and with them the LLM cache keys, do not change.
+> - `update`: the travel note stays word for word under `$no_preference_note`. The updater also
+>   passes `$no_preference_rule`, the same sentence with the schema's user noun, which only the
+>   generic template uses. Both are empty for ordinal slots, as before.
+> - The generic prompts follow travel's wording with travel taken out. The generic
+>   `styles.toml` replaces "the trip" in `rambling` by "the question"; the generic `plan`,
+>   `judge` and `pair` replace travel's rule on the budget and the trip length by
+>   `$near_miss_rule`; the generic `backstory` forbids the slot names (`$topic_list`) instead of
+>   travel's list of travel topics.
+> - The mock provider is unchanged. Its rambling wrapper still mentions trips; it only feeds CI.
+>
+> *Fingerprint.* The run fingerprint (§15) also hashes every packaged prompt file that the run
+> reads: `update.txt` for the LLM updater or `eig_mc`, `phrase.txt` for LLM phrasing,
+> `imagine.txt` for `eig_mc`, `simulate.txt` and `styles.toml` for the LLM simulator, each only
+> when the domain has no file of its own. They are hashed after the domain's files, under the
+> name `package:prompts/<file>`, so they cannot be mistaken for a domain file. A run that reads
+> none adds no bytes, so travel's fingerprints do not change (under version 0.0.1 `m5_full`
+> still gives `1d7d03d877b0093a`), and neither do those of runs that use no LLM.
+>
+> *Not settled here.* Whether the generic prompts read answers as well as travel's own is
+> measured on travel's dev personas with a real model (M12), against a bar set before the
+> measurement.
+
+> **Decision Q25 — starting a domain (M11).** *Chosen* two commands and a catalog loader; no
+> wizard and no LLM.
+>
+> - `elicitor new-domain <dir>` writes a commented `schema.toml` with two categorical slots, one
+>   ordinal slot, `[wording]` and `[data]`, and names the next steps (`check-domain`,
+>   `make-data`). It writes no prompt files (Q24) and refuses to overwrite a schema.
+> - `elicitor check-domain <dir>` reports errors and warnings and exits with 1 on any error.
+>   Errors: the schema does not load (a missing key, fewer than 3 values, bad edges, an unknown
+>   `[wording]` or `[data]` key); a slot with an empty question template; the same keyword in
+>   two values of one slot, `no_preference` included; a domain prompt file without its two
+>   sections; a domain `styles.toml` without every persona style; a catalog item that misses a
+>   slot or has a value the slot does not offer. Warnings: a slot without a description (the
+>   prompts read it); a keyword shared by two slots; personas or a generated catalog missing or
+>   out of date (`make-data`). It lists which prompt files come from the domain and which from
+>   the package. Last, it runs a `Session` of 3 turns (`eig`, rule updater, templates, no
+>   LLM), answered by the rule oracle at ρ = 1 for a persona with every slot's first value, and
+>   reports as an error any answer the rule updater does not understand.
+> - `load_catalog_csv(path, schema)` reads a catalog from a CSV file: a header with `id` and one
+>   column per slot, each cell the name of one of that slot's values other than
+>   `no_preference`, ids non-empty and unique. Every bad row is reported by its line number in
+>   one `ValueError`. `Session(schema, catalog=...)` already takes any list of items.
+> - `[data] catalog = "provided"` (default `"generated"`) marks `catalog.jsonl` as written by
+>   hand: `make-data` neither writes nor checks it, and `catalog_size` and `catalog_seed` are
+>   not needed. Runs still read `catalog.jsonl`; `save_catalog(path, load_catalog_csv(...))`
+>   writes it from a CSV.
 
 ## 4. Personas
 
@@ -609,7 +684,8 @@ One client, providers `ollama` (native API), `openai_compatible` (any local serv
   `agent` (update, phrase) or `user` (simulate, later the judge); the experiment file maps groups
   to models in its `[llm]` table (Q14).
 - Prompts are domain data: `data/<domain>/prompts/<role>.txt` with a system and a user part and
-  `$name` placeholders, plus `styles.toml` with the answer-style guides.
+  `$name` placeholders, plus `styles.toml` with the answer-style guides. Since M11 (Q24) a
+  domain may leave any of them out and get the generic one from the package.
 - Cache key: SHA-256 of (provider, model, role, messages, JSON schema, temperature, max tokens,
   seed). Only replies that validated are stored.
 - A call is tried up to 3 times; attempt $i$ uses seed + $i$, so a retry at temperature 0 is not a
@@ -746,7 +822,8 @@ src/<pkg>/
   experiments/ (config.py, runner.py, store.py, health.py)
   analysis/    (stats.py, report.py, figures.py)
   cli.py  session.py  resources.py   (M8, Q21)
-data/<domain>/   schema.toml  personas.jsonl  catalog.jsonl  prompts/
+  domains.py  prompts/   (M11: new-domain, check-domain; the generic prompts of Q24)
+data/<domain>/   schema.toml  personas.jsonl  catalog.jsonl  prompts/ (optional since Q24)
 experiments/     *.toml
 cluster/         slurm scripts, local.env.example
 tests/           unit tests (belief math, EIG properties, updaters) + mock end-to-end
@@ -758,7 +835,7 @@ results_summary/ committed tables
 > `argparse` CLI with subcommands `run`, `analyze`, `health`, `demo`, plus `make-data`, which
 > regenerates the frozen persona and catalog files from the schema and a seed (`--check` only
 > compares). No Hydra. M5 adds `make-backstories` (§4) and `calibrate` (§7); M7 adds `judge` and
-> `judge-report` (Q10).
+> `judge-report` (Q10); M11 adds `new-domain` and `check-domain` (Q25).
 
 > **Decision Q17 — packaging and tooling.** *Chosen* pyproject + setuptools, plain venv/pip,
 > ruff (lint + format), pytest, GitHub Actions running tests and the mock suite on every push.
@@ -785,6 +862,7 @@ results_summary/ committed tables
 | M8 | use from other code (Q21): `Session` and `elicitor.resources`; the demo rebuilt on the session; the travel domain and the demo file in the wheel; README section; no change to `data/`, the prompts, `run_episode` or the dependencies | the tests of M0–M7 pass unchanged; a session fed the oracle's answers matches the episode turn by turn; the demo prints what it printed before; a wheel installed with no dependencies runs `Session` and `elicitor demo` from a folder outside the repo; every CI command passes on a fresh clone. **Done 11-19.** 198 tests (15 new). Old against new demo on scripted answers: 450 transcripts with the rule updater (6 selectors, 5 budgets, 3 values of τ, 5 answer scripts) and 6 with the LLM updater and LLM phrasing on the mock backend, all identical. Wheel in a clean venv with `--no-deps`: the 13 files of `data/travel/` and `demo.toml` are byte-identical to the repo's (sha256), and the demo runs from another folder. Fresh clone with an editable install in a clean venv: ruff, pytest and every CI command pass; CI gains a step that builds the wheel and runs the demo outside the repo. CI on PR 1 (code 1e468c0, push and pull_request runs) passed on Linux and Windows, the new wheel step included |
 | M9 | first release (Q22): version 0.1.0, PyPI metadata, README links absolute, the release workflow, tag `v0.1.0` and a GitHub release | `twine check --strict` passes on the sdist and the wheel; a wheel built from the sdist holds the 13 domain files and `demo.toml`; installed with its dependencies in a clean venv it runs `elicitor demo` and `Session` outside the repo; the tests and CI pass |
 | M10 | README first screen and repository hygiene (Q23): PyPI and CI badges, a real `elicitor demo` transcript, the full H1–H4 and J1–J6 results moved to `docs/RESULTS.md`, `CHANGELOG.md` with 0.1.0 and an empty `Unreleased` section, `CITATION.cff`; no change to `data/`, `src/`, `results_summary/` or the version | every link in `README.md` and `docs/RESULTS.md` resolves and is absolute; the numbers in `docs/RESULTS.md` are byte-identical to the README section they replace; `twine check --strict` passes on the sdist and the wheel; ruff, pytest and CI pass |
+| M11 | custom domains (Q24, Q25): generic prompts with per-role fallback and `[wording]`, prompts read on first use, the fingerprint over the packaged prompts a run reads, `new-domain`, `check-domain`, `load_catalog_csv`, `catalog = "provided"`, `docs/DOMAINS.md`; no change to `data/travel/`, the travel prompts, `run_episode` or the dependencies; the version stays 0.1.0 | unit tests pass, and so does a mock end-to-end test (`run`, `analyze`, `demo`) on a domain that has only a `schema.toml`; on travel the `episodes.jsonl` and `summary.csv` of the five CI runs, the scripted demo and the fingerprints are byte-identical to before the change, and under 0.0.1 `m5_full` still gives `1d7d03d877b0093a`; the wheel holds the generic prompts; every CI command passes |
 
 ## 18. Results and release
 
@@ -837,7 +915,8 @@ results_summary/ committed tables
 > *Left out, on purpose.* The domain files are unchanged, so the `update` prompt and its
 > no-preference note still speak of a traveller, and a new domain still needs its own
 > `schema.toml` and all eight prompt files. Wording that works for any domain changes what the
-> model reads and has to be checked on a real model first. The dependencies of Q17 are
+> model reads and has to be checked on a real model first. (Q24 adds such wording in M11, as a
+> fallback that leaves travel's prompts in place; M12 checks it.) The dependencies of Q17 are
 > unchanged too: `analyze` still works after a plain install.
 
 > **Decision Q22 — first release (M9).** *Chosen* version 0.1.0: the first one meant for other
