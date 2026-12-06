@@ -1,0 +1,35 @@
+# M12 local sanity run (SPEC Q26): the calibration of experiments/m5_smoke.toml (the same seed,
+# so the same 540 questions to the 12 dev personas) on a small model through Ollama, read by
+# travel's update prompt and by the generic one. Not the acceptance run: it looks for obvious
+# prompt problems only, and its numbers decide nothing. Needs Ollama running locally with the
+# model pulled (ollama pull qwen3:4b):
+#   elicitor calibrate experiments/m12_ollama.toml --generic --workers 4
+
+name = "m12_ollama"
+domain = "travel"
+data_dir = "../data"
+split = "dev"
+seed = 7000
+replicates = 1
+budgets = [5]
+tau = 0.9
+selectors = ["max_entropy"]
+updaters = ["rule", "llm"]
+phrasers = ["tpl"]
+
+[simulator]
+kind = "llm"
+
+[updater.rule]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9 }  # as in m5_smoke.toml
+
+[llm]
+provider = "ollama"
+base_url = "http://127.0.0.1:11434"
+num_ctx = 2048
+think = false  # qwen3 thinks unless told not to
+timeout = 300
+
+[llm.models]
+agent = "qwen3:4b"
+user = "qwen3:4b"

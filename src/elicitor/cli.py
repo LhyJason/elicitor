@@ -52,6 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", type=Path, help="output folder (default: results/<name>_calibration)"
     )
     calib.add_argument("--workers", type=int, default=1, help="threads asking questions")
+    calib.add_argument(
+        "--generic",
+        action="store_true",
+        help="also read every answer with the package's generic update prompt (SPEC Q26)",
+    )
 
     stories = sub.add_parser("make-backstories", help="write the frozen persona backstories")
     stories.add_argument("config", type=Path, help="experiment TOML file ([llm] user model)")
@@ -168,7 +173,11 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
 
     config = load_config(args.config)
     out = args.out or Path("results") / f"{config.name}_calibration"
-    calibrate(config, out, workers=args.workers, progress=print)
+    try:
+        calibrate(config, out, workers=args.workers, progress=print, generic=args.generic)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     print(f"wrote {out / 'calibration.json'} and {out / 'answers.jsonl'}")
     return 0
 
