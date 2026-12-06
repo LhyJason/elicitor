@@ -2,7 +2,7 @@
 #SBATCH --job-name=elicitor-m12-qwen4
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=64G
+#SBATCH --mem=96G
 #SBATCH --time=01:30:00
 #SBATCH --output=logs/%x-%j.log
 # M12, exploratory (SPEC Q26): Qwen4-35B-A3B reads the answers of the acceptance job
@@ -35,6 +35,20 @@ if [[ -z "$version" || "$(printf '%s\n' "$min_version" "$version" | sort -V | he
 fi
 [[ -n "${QWEN4_MODELS:-}" && -d "$QWEN4_MODELS" ]] \
     || stop "QWEN4_MODELS (${QWEN4_MODELS:-unset}) is not a folder; set it in cluster/local.env and pull the model there"
+# The model is served from a copy on the node's own disk. Qwen4 keeps a 13 GB per-layer token
+# embedding table in CPU memory and reads it lazily through mmap; from the shared scratch file
+# system those small reads ran at about 2 tokens per second (Qwen4 attempt 2, SPEC M12 row).
+local_disk="${TMPDIR:-/tmp}"
+need=$(du -sk "$QWEN4_MODELS" | cut -f1)
+free=$(df -Pk "$local_disk" | awk 'NR == 2 {print $4}')
+(( free > need + 4 * 1024 * 1024 )) \
+    || stop "$local_disk has $(( free / 1048576 )) GB free; the model needs $(( need / 1048576 )) GB and 4 GB to spare"
+models="$local_disk/ollama-qwen4-${SLURM_JOB_ID:-local}"
+server=""
+trap 'kill $server 2>/dev/null; wait $server 2>/dev/null; rm -rf "$models"' EXIT
+start=$(date +%s)
+cp -r "$QWEN4_MODELS" "$models"
+echo "model copied to $models in $(( $(date +%s) - start )) s"
 read -r MODEL NUM_CTX < <(python - "$CONFIG" <<'PY'
 import sys, tomllib
 with open(sys.argv[1], "rb") as f:
@@ -45,12 +59,14 @@ PY
 
 port=$(python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 url="http://127.0.0.1:$port"
-CUDA_VISIBLE_DEVICES=0 OLLAMA_HOST="127.0.0.1:$port" OLLAMA_MODELS="$QWEN4_MODELS" \
+# LLAMA_ARG_THREADS reaches the llama-server that Ollama starts: by default it takes every core of
+# the node, not the job's share.
+CUDA_VISIBLE_DEVICES=0 OLLAMA_HOST="127.0.0.1:$port" OLLAMA_MODELS="$models" \
+    LLAMA_ARG_THREADS="${SLURM_CPUS_PER_TASK:-8}" \
     OLLAMA_NUM_PARALLEL="${AGENT_PARALLEL:-4}" OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=-1 \
     OLLAMA_FLASH_ATTENTION=1 OLLAMA_CONTEXT_LENGTH="$NUM_CTX" OLLAMA_NOPRUNE=1 \
     ollama serve > "logs/ollama-${SLURM_JOB_ID:-local}-qwen4.log" 2>&1 &
 server=$!
-trap 'kill $server 2>/dev/null' EXIT
 for _ in $(seq 1 120); do curl -sf "$url/api/tags" > /dev/null && break; sleep 1; done
 curl -sf "$url/api/tags" > /dev/null || stop "ollama did not start within 120 s"
 
