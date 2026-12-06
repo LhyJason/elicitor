@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use Elicitor, please cite it as below."
+type: software
+title: "Elicitor: an LLM agent that chooses clarifying questions by expected information gain"
+abstract: >-
+  An LLM agent that learns what a user wants by asking a few well-chosen questions. It keeps a
+  probability distribution over the user's preferences, picks each question by expected
+  information gain, updates the distribution from the free-text answer, and then recommends.
+authors:
+  - given-names: Jason
+    family-names: Liu
+version: 0.1.0
+date-released: 2026-11-29
+license: MIT
+repository-code: "https://github.com/LhyJason/elicitor"
+url: "https://pypi.org/project/elicitor/"
+keywords:
+  - llm
+  - agent
+  - preference elicitation
+  - clarifying questions
+  - information gain
+  - bayesian
+  - recommender
