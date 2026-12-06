@@ -280,4 +280,8 @@ def test_the_qwen4_job_checks_before_it_reads():
     # The preflight comes before the calibration; the acceptance job's cache is copied first.
     assert job.index("think_probe") < job.index("elicitor calibrate")
     assert job.index('cp "$base/llm_cache.sqlite"') < job.index("elicitor calibrate")
-    assert 'OLLAMA_MODELS="$QWEN4_MODELS"' in job
+    # Served from a copy on the node's own disk, with llama-server held to the job's cores.
+    assert 'cp -r "$QWEN4_MODELS" "$models"' in job and 'OLLAMA_MODELS="$models"' in job
+    assert job.index('cp -r "$QWEN4_MODELS"') < job.index("ollama serve")
+    assert job.index("trap ") < job.index('cp -r "$QWEN4_MODELS"')  # the copy is always removed
+    assert 'LLAMA_ARG_THREADS="${SLURM_CPUS_PER_TASK:-8}"' in job
