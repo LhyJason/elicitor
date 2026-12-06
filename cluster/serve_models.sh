@@ -4,13 +4,17 @@
 #   CONFIG=experiments/m5_full.toml source cluster/serve_models.sh
 # Settings (environment): AGENT_GPUS and USER_GPUS (servers per model group, default 2 each),
 # AGENT_PARALLEL and USER_PARALLEL (OLLAMA_NUM_PARALLEL, default 8 and 4), REQUIRE_GPU=1 to stop
-# when a model does not sit fully on its GPU. With AGENT_GPUS=0 both groups share one server.
+# when a model does not sit fully on its GPU. With AGENT_GPUS=0 both groups share one server;
+# SHARED_MAX_LOADED=1 (default 2) makes that server hold one model at a time, for two models that
+# do not fit on one GPU together (SPEC Q26): the agent's is loaded, then the user's in its place,
+# and a request for the other model swaps them.
 # Afterwards ELICITOR_SERVERS_AGENT / _USER list the servers, OLLAMA_PIDS their process ids and
 # stop_models stops them.
 
 AGENT_GPUS=${AGENT_GPUS:-2}
 USER_GPUS=${USER_GPUS:-2}
 AGENT_PARALLEL=${AGENT_PARALLEL:-8}
+SHARED_MAX_LOADED=${SHARED_MAX_LOADED:-2}
 USER_PARALLEL=${USER_PARALLEL:-4}
 read -r AGENT_MODEL USER_MODEL NUM_CTX < <(python - "$CONFIG" <<'PY'
 import sys, tomllib
@@ -56,7 +60,7 @@ stop_models() {
 agent_urls=()
 user_urls=()
 if [[ "$AGENT_GPUS" == 0 ]]; then
-    start_server 0 "$AGENT_PARALLEL" 2 || return 1
+    start_server 0 "$AGENT_PARALLEL" "$SHARED_MAX_LOADED" || return 1
     agent_urls+=("$SERVER_URL")
     user_urls+=("$SERVER_URL")
 else
@@ -71,13 +75,20 @@ else
 fi
 
 start=$(date +%s)
-load_pids=()
-for url in "${agent_urls[@]}"; do load_model "$url" "$AGENT_MODEL" & load_pids+=($!); done
-for url in "${user_urls[@]}"; do load_model "$url" "$USER_MODEL" & load_pids+=($!); done
-# Wait for the loads only: a bare `wait` would also wait for the servers.
-for pid in "${load_pids[@]}"; do
-    if ! wait "$pid"; then echo "a model failed to load" >&2; stop_models; return 1; fi
-done
+if [[ "$AGENT_GPUS" == 0 && "$SHARED_MAX_LOADED" == 1 ]]; then
+    # One at a time: both are checked to load, and the user's model stays loaded.
+    if ! { load_model "${agent_urls[0]}" "$AGENT_MODEL" && load_model "${user_urls[0]}" "$USER_MODEL"; }; then
+        echo "a model failed to load" >&2; stop_models; return 1
+    fi
+else
+    load_pids=()
+    for url in "${agent_urls[@]}"; do load_model "$url" "$AGENT_MODEL" & load_pids+=($!); done
+    for url in "${user_urls[@]}"; do load_model "$url" "$USER_MODEL" & load_pids+=($!); done
+    # Wait for the loads only: a bare `wait` would also wait for the servers.
+    for pid in "${load_pids[@]}"; do
+        if ! wait "$pid"; then echo "a model failed to load" >&2; stop_models; return 1; fi
+    done
+fi
 echo "models loaded in $(( $(date +%s) - start )) s (num_ctx $NUM_CTX)"
 
 gpu_ok=1

@@ -1,0 +1,50 @@
+# M12, exploratory (SPEC Q26): Qwen4-35B-A3B reads travel's calibration answers in place of
+# qwen3:32b. This is experiments/m5_smoke.toml with only the agent model changed, so the
+# simulator's calls hit the acceptance job's reply cache and both models read the same answers.
+# Only for `elicitor calibrate --generic`; no threshold is attached. Submit from the repo root,
+# after cluster/m12_generic.sbatch has finished:
+#   cluster/submit.sh cluster/m12_qwen4.sbatch
+
+name = "m12_qwen4"
+domain = "travel"
+data_dir = "../data"
+split = "dev"
+seed = 7000
+replicates = 1
+budgets = [3, 5, 8]
+tau = 0.9
+selectors = ["fixed", "random", "max_entropy", "entropy_choice", "eig"]
+updaters = ["rule", "llm"]
+phrasers = ["tpl"]
+extra_arms = ["sel=eig,upd=llm,phr=llm", "sel=eig_mc,upd=llm,phr=tpl"]
+
+[arm_budgets]
+"sel=eig_mc,upd=llm,phr=tpl" = [5]
+
+[simulator]
+kind = "llm"
+
+[selector.eig]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9 }
+
+[selector.entropy_choice]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9 }
+
+[selector.eig_mc]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9 }
+shortlist = 5
+samples = 3
+
+[updater.rule]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9 }
+
+[llm]
+provider = "ollama"
+base_url = "http://127.0.0.1:11434"  # replaced by ELICITOR_SERVERS_AGENT / _USER in the job
+num_ctx = 2048
+think = { agent = false }  # qwen3 thinks unless told not to; llama3.3 has no thinking mode
+timeout = 600
+
+[llm.models]
+agent = "qwen4:35b-a3b"  # the only change from m5_smoke.toml
+user = "llama3.3:latest"  # the 70B Q4_K_M (42.5 GB); the shared model folder has no :70b tag

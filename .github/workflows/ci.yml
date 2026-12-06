@@ -32,6 +32,7 @@ jobs:
       - run: elicitor run experiments/m5_mock.toml --workers 4
       - run: elicitor health results/m5_mock
       - run: elicitor calibrate experiments/m3_eig.toml
+      - run: elicitor calibrate experiments/m5_mock.toml --generic --workers 4  # SPEC Q26
       - run: elicitor judge experiments/m7_mock.toml --workers 4
       - run: elicitor judge-report results/m7_mock
       - name: demo with scripted answers (no LLM)

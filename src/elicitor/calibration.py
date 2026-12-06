@@ -9,10 +9,16 @@ correct rate is a = rho + (1 - rho) / m, which gives
     rho_hat = (mean(a) - mean(1/m)) / (1 - mean(1/m)),
 
 clipped to [0, 1], with a percentile bootstrap CI over personas.
+
+Every question is asked first and every answer read second, so a single GPU can hold the
+simulator's model while it answers and the agent's model while it reads (SPEC Q26). With
+`generic`, a third reader, `llm_generic`, is the LLM updater on the package's generic `update`
+prompt: both prompts read the same answers, and the paired difference is estimated per type.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Callable
@@ -22,9 +28,10 @@ from typing import Any
 
 import numpy as np
 
+from elicitor import resources
 from elicitor.belief import Belief
 from elicitor.experiments.config import ExperimentConfig
-from elicitor.jsonl import write_jsonl
+from elicitor.jsonl import read_jsonl, write_jsonl
 from elicitor.metrics import leaked_slots
 from elicitor.personas import Persona, load_personas
 from elicitor.phrasing import template_question
@@ -36,6 +43,7 @@ from elicitor.simulator import make_simulator
 from elicitor.updaters import Updater, make_updater
 
 UPDATERS = ("rule", "llm")
+GENERIC = "llm_generic"  # the LLM updater on the generic `update` prompt (SPEC Q26)
 BOOTSTRAP = 2000
 _TIE = 1e-9
 
@@ -78,26 +86,35 @@ def rho_hat(correct: np.ndarray, chance: np.ndarray) -> float:
     return float(np.clip((correct.mean() - c) / (1 - c), 0.0, 1.0))
 
 
-def estimate(rows: list[dict[str, Any]], updater: str, kind: str, resamples: int) -> dict:
-    """rho_hat with a bootstrap CI over personas for one updater and question type."""
-    rows = [r for r in rows if r["question"]["kind"] == kind]
+def _by_persona(rows: list[dict[str, Any]], kind: str) -> dict[str, list[dict[str, Any]]]:
     by_persona: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
-        by_persona[r["persona"]].append(r)
-    personas = sorted(by_persona)
+        if r["question"]["kind"] == kind:
+            by_persona[r["persona"]].append(r)
+    return by_persona
 
-    def arrays(ids: list[str]) -> tuple[np.ndarray, np.ndarray]:
-        picked = [r for p in ids for r in by_persona[p]]
-        correct = np.array([r["correct"][updater] for r in picked], dtype=float)
-        chance = np.array([1 / r["outcomes"] for r in picked], dtype=float)
-        return correct, chance
 
-    correct, chance = arrays(personas)
+def _arrays(
+    by_persona: dict[str, list[dict[str, Any]]], ids: list[str], updater: str
+) -> tuple[np.ndarray, np.ndarray]:
+    picked = [r for p in ids for r in by_persona[p]]
+    correct = np.array([r["correct"][updater] for r in picked], dtype=float)
+    chance = np.array([1 / r["outcomes"] for r in picked], dtype=float)
+    return correct, chance
+
+
+def _resamples(personas: list[str], resamples: int) -> list[list[str]]:
     rng = np.random.default_rng(0)
-    boots = [
-        rho_hat(*arrays([personas[i] for i in rng.integers(0, len(personas), len(personas))]))
-        for _ in range(resamples)
-    ]
+    n = len(personas)
+    return [[personas[i] for i in rng.integers(0, n, n)] for _ in range(resamples)]
+
+
+def estimate(rows: list[dict[str, Any]], updater: str, kind: str, resamples: int) -> dict:
+    """rho_hat with a bootstrap CI over personas for one updater and question type."""
+    by_persona = _by_persona(rows, kind)
+    personas = sorted(by_persona)
+    correct, chance = _arrays(by_persona, personas, updater)
+    boots = [rho_hat(*_arrays(by_persona, ids, updater)) for ids in _resamples(personas, resamples)]
     low, high = np.percentile(boots, [2.5, 97.5])
     return {
         "answers": int(correct.size),
@@ -109,19 +126,53 @@ def estimate(rows: list[dict[str, Any]], updater: str, kind: str, resamples: int
     }
 
 
+def difference(
+    rows: list[dict[str, Any]], base: str, other: str, kind: str, resamples: int
+) -> dict[str, float]:
+    """rho_hat of `other` minus that of `base` on the same answers, with a paired bootstrap CI
+    over personas (both readers on the same resampled personas)."""
+    by_persona = _by_persona(rows, kind)
+    personas = sorted(by_persona)
+
+    def diff(ids: list[str]) -> float:
+        return rho_hat(*_arrays(by_persona, ids, other)) - rho_hat(*_arrays(by_persona, ids, base))
+
+    boots = [diff(ids) for ids in _resamples(personas, resamples)]
+    low, high = np.percentile(boots, [2.5, 97.5])
+    return {
+        "difference": round(diff(personas), 4),
+        "ci_low": round(float(low), 4),
+        "ci_high": round(float(high), 4),
+    }
+
+
+def prompt_source(path: str | Path, domain: str) -> dict[str, str]:
+    """Where a reader's prompt file comes from, and its SHA-256."""
+    path = Path(path)
+    origin = "package" if resources.is_generic(path) else domain
+    return {
+        "file": f"{origin}:prompts/{path.name}",
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+
+
 def calibrate(
     config: ExperimentConfig,
     out_dir: str | Path,
     workers: int = 1,
     progress: Callable[[str], None] | None = None,
     resamples: int = BOOTSTRAP,
+    generic: bool = False,
 ) -> dict[str, Any]:
-    """Ask, read and estimate; writes `answers.jsonl` and `calibration.json` to `out_dir`."""
+    """Ask, read and estimate; writes `answers.jsonl` and `calibration.json` to `out_dir`.
+    `generic` adds the reader `llm_generic` (SPEC Q26)."""
+    kind = config.simulator.get("kind", "oracle")
+    if generic and not (kind == "llm" or config.llm):
+        raise ValueError(f"{config.name}: --generic needs an [llm] table (it adds an LLM reader)")
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     schema = load_schema(config.schema_path)
     personas = load_personas(config.personas_path, split="dev")
-    kind = config.simulator.get("kind", "oracle")
     client = None
     # Without an [llm] table (an oracle file) only the rule updater reads the answers.
     if kind == "llm" or config.llm:
@@ -137,6 +188,15 @@ def calibrate(
         for name in UPDATERS
         if name == "rule" or client is not None
     }
+    generic_client = None
+    if generic:
+        from elicitor.llm.roles import build_roles
+
+        assert client is not None
+        generic_client = client.sibling(build_roles(config.prompts_dir, generic={"update"}))
+        updaters[GENERIC] = make_updater(
+            "llm", client=generic_client, **config.updater_params.get("llm", {})
+        )
 
     def ask(task: tuple[Persona, Question]) -> dict[str, Any]:
         persona, question = task
@@ -144,30 +204,36 @@ def calibrate(
         text = template_question(slot, question)
         rng = derive_rng(config.seed, persona.id, "calibrate", json.dumps(question.to_dict()))
         answer = simulator.respond(question, text, persona, rng)
-        truth = persona.truth[slot.name]
         return {
             "persona": persona.id,
             "style": persona.style,
             "question": question.to_dict(),
             "text": text,
             "answer": answer,
-            "truth": truth,
+            "truth": persona.truth[slot.name],
             "outcomes": len(question_outcomes(slot, question)),
             "leaks": leaked_slots(schema, slot.name, answer),
-            "correct": {
-                name: reading(schema, u, question, text, answer, truth)
-                for name, u in updaters.items()
-            },
         }
+
+    def read(task: tuple[Question, dict[str, Any]]) -> dict[str, Any]:
+        question, row = task
+        row["correct"] = {
+            name: reading(schema, u, question, row["text"], row["answer"], row["truth"])
+            for name, u in updaters.items()
+        }
+        return row
 
     tasks = [(p, q) for p in personas for q in calibration_questions(schema, p, config.seed)]
     try:
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            rows = list(pool.map(ask, tasks))
+            asked = list(pool.map(ask, tasks))
+            reads = [(q, row) for (_, q), row in zip(tasks, asked, strict=True)]
+            rows = list(pool.map(read, reads))
         llm = client.stats_dict() if client is not None else None
+        llm_generic = generic_client.stats_dict() if generic_client is not None else None
     finally:
         if client is not None:
-            client.close()
+            client.close()  # also closes the cache generic_client shares
 
     write_jsonl(out / "answers.jsonl", rows)
     result: dict[str, Any] = {
@@ -180,6 +246,16 @@ def calibrate(
         "rho": {name: {k: estimate(rows, name, k, resamples) for k in KINDS} for name in updaters},
         "llm": llm,
     }
+    if generic_client is not None:
+        assert client is not None
+        result["generic_minus_llm"] = {
+            k: difference(rows, "llm", GENERIC, k, resamples) for k in KINDS
+        }
+        result["prompts"] = {
+            name: prompt_source(c.roles["update"].prompt.path, config.domain)  # type: ignore[union-attr]
+            for name, c in (("llm", client), (GENERIC, generic_client))
+        }
+        result[GENERIC] = llm_generic
     (out / "calibration.json").write_text(
         json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
@@ -189,15 +265,115 @@ def calibrate(
 
 
 def format_calibration(result: dict[str, Any]) -> str:
+    w = max(8, *(len(name) for name in result["rho"]))
     lines = [
         f"{result['answers']} answers from {result['personas']} dev personas, "
         f"leak rate {result['leak_rate']:.1%}",
-        "updater  kind     answers  correct  chance   rho     95% CI",
+        f"{'updater':<{w}} kind     answers  correct  chance   rho     95% CI",
     ]
     for name, kinds in result["rho"].items():
         for kind, r in kinds.items():
             lines.append(
-                f"{name:<8} {kind:<8} {r['answers']:>7}  {r['correct_rate']:.3f}    "
+                f"{name:<{w}} {kind:<8} {r['answers']:>7}  {r['correct_rate']:.3f}    "
                 f"{r['chance']:.3f}    {r['rho']:.3f}   [{r['ci_low']:.3f}, {r['ci_high']:.3f}]"
             )
+    if "generic_minus_llm" in result:
+        lines.append(f"{GENERIC} - llm, the same answers (paired):")
+        for kind, d in result["generic_minus_llm"].items():
+            lines.append(
+                f"{'':<{w}} {kind:<8} {d['difference']:+.3f}   "
+                f"[{d['ci_low']:+.3f}, {d['ci_high']:+.3f}]"
+            )
+        for name, source in result["prompts"].items():
+            lines.append(f"{name:<{w}} reads {source['file']} (sha256 {source['sha256'][:12]})")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- two models, the same answers
+
+
+def _request_stats(stats: dict[str, Any] | None, role: str) -> dict[str, Any] | None:
+    """Parse-failure rate, seconds and completion tokens per request of one role."""
+    counts = (stats or {}).get("roles", {}).get(role)
+    if not counts:
+        return None
+    attempts = counts["attempts"]
+
+    def per(key: str, digits: int) -> float | None:
+        return round(counts[key] / attempts, digits) if attempts else None
+
+    return {
+        "calls": counts["calls"],
+        "requests": attempts,
+        "parse_failure_rate": per("parse_failures", 4),
+        "failed_calls": counts["failed_calls"],
+        "seconds_per_request": per("latency_s", 3),
+        "completion_tokens_per_request": per("completion_tokens", 1),
+    }
+
+
+def compare_runs(base_dir: str | Path, other_dir: str | Path, resamples: int = BOOTSTRAP) -> dict:
+    """Two calibrations of the same file with different reading models (SPEC Q26, Qwen4): rho
+    per reader and type side by side, the paired difference (other - base) when both read the
+    same answers, and the call statistics of each reader and of the other run's simulator."""
+    runs = [Path(base_dir), Path(other_dir)]
+    base, other = (json.loads((d / "calibration.json").read_text("utf-8")) for d in runs)
+    rows_base, rows_other = (read_jsonl(d / "answers.jsonl") for d in runs)
+    keys = ("persona", "question", "text", "answer")
+    same = len(rows_base) == len(rows_other) and all(
+        all(a[k] == b[k] for k in keys) for a, b in zip(rows_base, rows_other, strict=True)
+    )
+    result: dict[str, Any] = {
+        "base": {"dir": runs[0].as_posix(), "models": base["models"]},
+        "other": {"dir": runs[1].as_posix(), "models": other["models"]},
+        "same_answers": same,
+        "simulator_requests_in_other": (_request_stats(other["llm"], "simulate") or {}).get(
+            "requests", 0
+        ),
+        "readers": {},
+    }
+    for reader in (r for r in ("llm", GENERIC) if r in base["rho"] and r in other["rho"]):
+        entry: dict[str, Any] = {
+            "rho_base": {k: base["rho"][reader][k]["rho"] for k in KINDS},
+            "rho_other": {k: other["rho"][reader][k]["rho"] for k in KINDS},
+            "update_base": _request_stats(base.get(reader), "update"),
+            "update_other": _request_stats(other.get(reader), "update"),
+        }
+        if same:
+            merged = [
+                {**a, "correct": {"base": a["correct"][reader], "other": b["correct"][reader]}}
+                for a, b in zip(rows_base, rows_other, strict=True)
+            ]
+            entry["other_minus_base"] = {
+                k: difference(merged, "base", "other", k, resamples) for k in KINDS
+            }
+        result["readers"][reader] = entry
+    return result
+
+
+def format_comparison(result: dict[str, Any]) -> str:
+    base, other = result["base"]["models"]["agent"], result["other"]["models"]["agent"]
+    lines = [
+        f"reading models: {base} (base) and {other} (other)",
+        f"the same answers: {'yes' if result['same_answers'] else 'NO, no paired difference'};"
+        f" simulator requests in the other run: {result['simulator_requests_in_other']}",
+    ]
+    for reader, e in result["readers"].items():
+        lines.append(f"{reader}:  kind     base    other   other-base [95% CI]")
+        for kind in KINDS:
+            d = e.get("other_minus_base", {}).get(kind)
+            diff = f"{d['difference']:+.3f} [{d['ci_low']:+.3f}, {d['ci_high']:+.3f}]" if d else "-"
+            lines.append(
+                f"{'':<{len(reader) + 2}}{kind:<8} {e['rho_base'][kind]:.3f}   "
+                f"{e['rho_other'][kind]:.3f}   {diff}"
+            )
+        for side in ("base", "other"):
+            s = e[f"update_{side}"]
+            if s:
+                lines.append(
+                    f"{'':<{len(reader) + 2}}{side}: {s['requests']} requests, parse failures "
+                    f"{s['parse_failure_rate'] or 0:.2%}, failed calls {s['failed_calls']}, "
+                    f"{s['seconds_per_request']} s and {s['completion_tokens_per_request']} "
+                    f"completion tokens per request"
+                )
     return "\n".join(lines)

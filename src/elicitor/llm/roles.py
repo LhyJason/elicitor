@@ -20,7 +20,7 @@ import functools
 import random
 import string
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -209,18 +209,28 @@ class Role:
 ROLE_NAMES = ("update", "phrase", "simulate", "imagine", "backstory", "plan", "judge", "pair")
 
 
-def build_roles(prompts_dir: str | Path, schema: Schema | None = None) -> dict[str, Role]:
+def build_roles(
+    prompts_dir: str | Path, schema: Schema | None = None, generic: Collection[str] = ()
+) -> dict[str, Role]:
     """The roles of a domain. `prompts_dir` is `data/<domain>/prompts` (it need not exist: every
     role then reads the generic prompt). `schema` gives the wording placeholders; by default it
-    is read from the domain folder, `prompts_dir`'s parent, when that has a `schema.toml`."""
+    is read from the domain folder, `prompts_dir`'s parent, when that has a `schema.toml`. The
+    roles named in `generic` read the generic prompt even when the domain has its own (SPEC Q26:
+    `calibrate --generic`)."""
     from elicitor.llm import mock
 
+    unknown = set(generic) - set(ROLE_NAMES)
+    if unknown:
+        raise ValueError(f"unknown roles {sorted(unknown)}")
     prompts_dir = Path(prompts_dir)
     if schema is None and (prompts_dir.parent / "schema.toml").is_file():
         schema = load_schema(prompts_dir.parent / "schema.toml")
     constants = prompt_constants(schema)
 
     def lazy(filename: str) -> LazyPrompt:
+        role = filename.removesuffix(".txt")
+        if role in generic:
+            return LazyPrompt(resources.generic_prompts_dir() / filename, constants)
         return LazyPrompt(resources.prompt_file(prompts_dir, filename), constants)
 
     return {

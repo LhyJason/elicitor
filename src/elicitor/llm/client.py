@@ -99,6 +99,21 @@ class LLMClient:
         self._flight_lock = threading.Lock()
         self._in_flight: dict[str, threading.Event] = {}
 
+    def sibling(self, roles: Mapping[str, Role]) -> LLMClient:
+        """A client with other roles (other prompts) but the same provider, models, cache and
+        settings, and statistics of its own (SPEC Q26). It shares this client's cache, so close
+        this client, not the sibling."""
+        return LLMClient(
+            roles=roles,
+            provider=self.provider,
+            models=self.models,
+            cache=self.cache,
+            max_attempts=self.max_attempts,
+            transport_retries=self.transport_retries,
+            retry_wait_s=self.retry_wait_s,
+            role_overrides=self.role_overrides,
+        )
+
     # ------------------------------------------------------------ statistics
 
     def new_stats(self) -> dict[str, RoleStats]:

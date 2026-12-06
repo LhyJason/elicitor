@@ -187,6 +187,11 @@ The other placeholders are filled per call; copy the generic file of a role to s
 generic prompts are travel's prompts with travel taken out. Whether they read answers as well as
 travel's own is measured on a real model before 0.2.0 is released.
 
+If you write your own `update.txt`, `elicitor calibrate <experiment file> --generic` tells you
+whether it reads better than the generic one: every calibration answer is read by both, and
+`calibration.json` gives the reading accuracy of each (`llm` and `llm_generic`) and the paired
+difference per question type.
+
 Runs record a fingerprint of everything that changes their result, so that a run folder is never
 resumed with different settings. It covers every file in the domain folder and the generic prompt
 files the run reads; a run that reads none of them keeps the fingerprint it had before 0.2.
