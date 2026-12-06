@@ -34,6 +34,7 @@ The code is written from this file. A changed decision is recorded here before t
 | Q23 | README first screen | badges, demo output and the K = 5 table up front; full results in `docs/RESULTS.md`; `CHANGELOG.md`, `CITATION.cff` | settled |
 | Q24 | Prompts for any domain | per-role fallback to generic prompts in the package, worded from the schema | settled |
 | Q25 | Starting a domain | `new-domain` and `check-domain` commands; a domain's own catalog from a CSV | settled |
+| Q26 | Checking the generic prompts | travel's calibration answers read by its own and the generic `update` prompt in one job; frozen bar 0.96 / 0.94 / 0.82 | settled |
 
 **Also fixed:** Python 3.12. No paid LLM APIs: every role runs on Ollama (local or on a Slurm GPU
 node) or on a deterministic mock. English README with results. Sole author.
@@ -175,6 +176,85 @@ Only ordinal slots are constraints.
 >   hand: `make-data` neither writes nor checks it, and `catalog_size` and `catalog_seed` are
 >   not needed. Runs still read `catalog.jsonl`; `save_catalog(path, load_catalog_csv(...))`
 >   writes it from a CSV.
+
+> **Decision Q26 — checking the generic prompts on travel (M12).** Q24 left open whether the
+> generic prompts read answers as well as a domain's own. Travel is the only domain with its own
+> prompts and a measured reading accuracy, so the check reads travel's calibration answers with
+> the generic `update` prompt and with travel's `update` prompt, and compares the two.
+>
+> *Frozen bar (written 12-06, before any measurement).* With qwen3:32b reading, the generic
+> `update` prompt passes when, for every question type, its $\hat\rho$ (the LLM updater's
+> estimate of §7, as `calibrate` writes it, not rounded) is at least 0.96 / 0.94 / 0.82 for
+> open / choice / yes/no, that is at most 0.03 below the 0.99 / 0.97 / 0.85 travel's own prompt
+> gave in M5, and its parse-failure rate (failed parses per attempt, as `health` counts them) is
+> below 1 %. Nothing else decides. The bar stays as written if travel's own prompt reads worse
+> in the same job than in M5; that is reported as a sign that the conditions moved.
+>
+> *What is compared with what.* The M5 measurement of §7: `elicitor calibrate
+> experiments/m5_smoke.toml`. The M12 job runs the same file, so the same 12 dev personas and
+> frozen backstories, the same 540 questions (seed 7000), the same simulator (llama3.3 70B with
+> travel's `simulate` prompt and styles), the same reading model and settings (qwen3:32b,
+> `think` off, `num_ctx` 2048) and the same scoring. The only difference is the `update` prompt.
+> Both prompts read every answer in the same job, so the comparison is paired, answer by answer.
+> Travel's schema has no `[wording]`, so the generic prompt calls the two sides "user" and
+> "assistant" and quotes travel's `description`; a domain that sets `[wording]` gives the model
+> more context, not less.
+>
+> *How.* `elicitor calibrate <file> --generic` adds a third reader, `llm_generic`: the LLM
+> updater with the same model, settings, server and reply cache, whose `update` role reads the
+> package's `update.txt` whatever the domain has (other roles are unchanged, the simulator
+> included). `calibration.json` then also holds its $\hat\rho$ per type, the paired difference
+> `llm_generic` − `llm` per type with a 95 % bootstrap CI over personas, its call statistics
+> (`llm_generic`, apart from the main client's) and the file and SHA-256 of the `update` prompt
+> each LLM reader used. Without `--generic` the outputs are what they were. Calibration now asks
+> every question first and reads the answers second (same answers, same readings), so one GPU
+> suffices: the M12 job (`cluster/m12_generic.sbatch`) runs one Ollama server that holds one
+> model at a time, llama3.3 70B while the simulator answers, then qwen3:32b while both prompts
+> read. A later attempt into a new folder starts from the first attempt's reply cache, so it
+> reads the same answers.
+>
+> *Rejected.* (A) A derived domain folder, a copy of travel without prompt files written by a new
+> command: every role would fall back, the simulator too, so the answers would change along
+> with the reader; the copied personas and backstories could drift from the originals; and the
+> command has no other use. (B) A switch in the experiment file (`[llm] generic_prompts`) read
+> by every command: it needs a second calibration whose answers equal the first only through a
+> shared reply cache, a rule for the fingerprint, and nothing else needs it yet. (C) A
+> `calibrate` option that ignores all of the domain's prompt files: the problem of A for the
+> simulator. (D) A `[wording]` for travel ("traveller", "travel agent"): it cannot go into
+> travel's schema (§15, the fingerprint), and it would be a choice made for this test; the
+> defaults are the harder case.
+>
+> *Not covered.* The generic `simulate` prompt and styles write answers rather than read them;
+> a new domain measures its own ρ with its own simulator (M15, M16). `run`, the fingerprint,
+> `data/travel/` and every rendered travel message are unchanged.
+>
+> *Local sanity run.* Before the cluster job, the same calibration runs on a small model through
+> Ollama on the development laptop (`experiments/m12_ollama.toml`, one model for both groups).
+> It only looks for obvious prompt problems (parse failures, a reader far below the other); its
+> numbers are labelled as such and decide nothing.
+>
+> *If the bar is missed.* The generic prompts are revised looking only at the 12 dev personas
+> (this job's `answers.jsonl`), never at the 48 evaluation personas, and measured again by a new
+> job into a new folder. Travel's prompts and `data/travel/` stay as they are. Every attempt is
+> reported in the M12 row (date, code commit, $\hat\rho$ per type for both readers, parse-failure
+> rate), the failed ones included; none is dropped or replaced.
+>
+> *Exploratory, outside the bar: Qwen4 as a candidate agent model (added 12-06, before any
+> measurement).* Qwen4-35B-A3B (Ollama `qwen4:35b-a3b`, a mixture of experts with about 3B of
+> its 35B parameters active per token, about 36 GB at 4 bits, Apache 2.0, released 12-04) may
+> serve as the agent model of the laptop domain. A second job (`cluster/m12_qwen4.sbatch`, one
+> GPU, run after the acceptance job) reads the same 540 answers with it: its experiment file
+> (`experiments/m12_qwen4.toml`) is `m5_smoke.toml` with only the agent model changed, and it
+> starts from the acceptance job's reply cache, so every simulator call is a cache hit and the
+> answers are identical (the job stops instead of asking the simulator again). It reports, for
+> travel's `update` prompt and for the generic one: $\hat\rho$ per type next to qwen3:32b's on
+> the same answers, with the paired difference and its CI; the parse-failure rate; the seconds
+> per request and completion tokens per request at the same server parallelism as qwen3's
+> reading in the acceptance job (4); the requests per second; the Ollama version (at least
+> 0.40.21, the first that runs the model) and the model's digest. A one-request probe before the
+> calibration shows whether the model honours `think = false`. No threshold is attached, the
+> numbers never enter the bar above, and which model is the agent of the new domain is decided
+> in M16, before its hypotheses are frozen.
 
 ## 4. Personas
 
@@ -320,7 +400,9 @@ correlated (Q5 B). The experiment must include at least one of these, or the EIG
 > [0, 1], with a 95 % bootstrap CI over personas. Frozen use: the selectors (`eig`, `eig_mc` and
 > the other EIG arms) take $\hat\rho$ measured with the LLM updater, the main updater; the rule
 > updater takes its own $\hat\rho$ (its noise model is a statement about how well it reads).
-> The calibration answers are written out, so leakage can be read on them too.
+> The calibration answers are written out, so leakage can be read on them too. Since M12 (Q26)
+> every question is asked before any answer is read, and `--generic` adds a reader on the
+> package's generic `update` prompt.
 >
 > *Measured (M5 smoke job, 10-22, llama3.3 simulator, 540 answers):*
 >
@@ -835,7 +917,8 @@ results_summary/ committed tables
 > `argparse` CLI with subcommands `run`, `analyze`, `health`, `demo`, plus `make-data`, which
 > regenerates the frozen persona and catalog files from the schema and a seed (`--check` only
 > compares). No Hydra. M5 adds `make-backstories` (§4) and `calibrate` (§7); M7 adds `judge` and
-> `judge-report` (Q10); M11 adds `new-domain` and `check-domain` (Q25).
+> `judge-report` (Q10); M11 adds `new-domain` and `check-domain` (Q25); M12 adds `calibrate
+> --generic` (Q26).
 
 > **Decision Q17 — packaging and tooling.** *Chosen* pyproject + setuptools, plain venv/pip,
 > ruff (lint + format), pytest, GitHub Actions running tests and the mock suite on every push.
@@ -863,6 +946,7 @@ results_summary/ committed tables
 | M9 | first release (Q22): version 0.1.0, PyPI metadata, README links absolute, the release workflow, tag `v0.1.0` and a GitHub release | `twine check --strict` passes on the sdist and the wheel; a wheel built from the sdist holds the 13 domain files and `demo.toml`; installed with its dependencies in a clean venv it runs `elicitor demo` and `Session` outside the repo; the tests and CI pass |
 | M10 | README first screen and repository hygiene (Q23): PyPI and CI badges, a real `elicitor demo` transcript, the full H1–H4 and J1–J6 results moved to `docs/RESULTS.md`, `CHANGELOG.md` with 0.1.0 and an empty `Unreleased` section, `CITATION.cff`; no change to `data/`, `src/`, `results_summary/` or the version | every link in `README.md` and `docs/RESULTS.md` resolves and is absolute; the numbers in `docs/RESULTS.md` are byte-identical to the README section they replace; `twine check --strict` passes on the sdist and the wheel; ruff, pytest and CI pass |
 | M11 | custom domains (Q24, Q25): generic prompts with per-role fallback and `[wording]`, prompts read on first use, the fingerprint over the packaged prompts a run reads, `new-domain`, `check-domain`, `load_catalog_csv`, `catalog = "provided"`, `docs/DOMAINS.md`; no change to `data/travel/`, the travel prompts, `run_episode` or the dependencies; the version stays 0.1.0 | unit tests pass, and so does a mock end-to-end test (`run`, `analyze`, `demo`) on a domain that has only a `schema.toml`; on travel the `episodes.jsonl` and `summary.csv` of the five CI runs, the scripted demo and the fingerprints are byte-identical to before the change, and under 0.0.1 `m5_full` still gives `1d7d03d877b0093a`; the wheel holds the generic prompts; every CI command passes |
+| M12 | checking the generic prompts on travel (Q26): `calibrate --generic` (reader `llm_generic`, paired difference, prompt hashes), calibration asks first and reads second, the mock check in CI, a local sanity run on a small model (not acceptance), `cluster/m12_generic.sbatch` on one GPU; an exploratory reading by Qwen4-35B-A3B on the same answers (`cluster/m12_qwen4.sbatch`, no threshold); no change to `data/travel/`, the travel prompts, `run_episode`, the fingerprint or the dependencies; the version stays 0.1.0 | the cluster job with qwen3:32b gives `llm_generic` a $\hat\rho$ of at least 0.96 / 0.94 / 0.82 (open / choice / yes/no) with parse failures below 1 % (the bar of Q26), every attempt reported; unit tests and every CI command pass; without `--generic` calibration writes the same `calibration.json` and `answers.jsonl` as before; travel's fingerprints are unchanged (under 0.0.1 `m5_full` still gives `1d7d03d877b0093a`). **Local sanity run 12-06** (qwen3:4b answers and reads, `experiments/m12_ollama.toml`, 2,419 s; decides nothing): ρ̂ with travel's prompt 0.886 / 0.767 / 0.741, with the generic one 0.808 / 0.742 / 0.657, paired difference −0.078 [−0.127, −0.032] / −0.026 [−0.063, +0.015] / −0.083 [−0.139, −0.037]; 0 parse failures in 1,064 requests; leak rate 34.6 % (the small simulator). The loss comes from the generic prompt giving the top score to two or more concrete values (37 of 540 readings against 20) and to a concrete value when the persona has no preference (57 of 120 against 38). **Revision 1** (12-06, looking at the dev personas only, before any cluster attempt): the generic `update.txt` said "fits a person whose true preference is that value" where travel's says "a traveller whose"; it now says "fits this $user_noun if their true preference is that value" (the noun of the rest of the prompt, without an article that could disagree with it; SHA-256 `ef984d74eb25…`, before `bfa7d866f93e…`). Local retest on the same answers (864 s): generic 0.827 / 0.757 / 0.667, paired difference −0.060 [−0.100, −0.024] / −0.010 [−0.030, +0.016] / −0.074 [−0.167, +0.023]; 0 parse failures in 532 requests; the multiple top scores remain (45 of 540, 57 of 120). No further change on the small model: the cluster job measures this version. |
 
 ## 18. Results and release
 
