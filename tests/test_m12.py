@@ -261,6 +261,17 @@ def test_the_comparison_is_not_paired_when_the_answers_differ(tmp_path):
     assert "NO, no paired difference" in format_comparison(comparison)
 
 
+def test_no_job_pipes_data_into_a_program_read_from_standard_input():
+    # `cmd | python - <<'PY'` gives standard input to the here-document, so the program reads
+    # nothing from cmd: the first Qwen4 attempt stopped on that (SPEC M12 row).
+    for script in sorted((ROOT / "cluster").glob("*.sh")) + sorted(
+        (ROOT / "cluster").glob("*.sbatch")
+    ):
+        for number, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
+            if "<<" in line and "python -" in line:
+                assert "| python" not in line, f"{script.name}:{number}"
+
+
 def test_the_qwen4_job_checks_before_it_reads():
     job = (ROOT / "cluster" / "m12_qwen4.sbatch").read_text(encoding="utf-8")
     assert 'CONFIG="${1:-experiments/m12_qwen4.toml}"' in job

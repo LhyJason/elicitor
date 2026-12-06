@@ -55,10 +55,13 @@ for _ in $(seq 1 120); do curl -sf "$url/api/tags" > /dev/null && break; sleep 1
 curl -sf "$url/api/tags" > /dev/null || stop "ollama did not start within 120 s"
 
 mkdir -p "$out"
-curl -sf "$url/api/tags" | python - "$MODEL" "$version" "$out/model.json" <<'PY'
+# The model list goes through a file: standard input carries the Python program itself.
+curl -sf "$url/api/tags" > "$out/tags.json" || stop "could not list the models of $url"
+python - "$MODEL" "$version" "$out/model.json" "$out/tags.json" <<'PY'
 import json, sys
-model, version, path = sys.argv[1:]
-found = [m for m in json.load(sys.stdin)["models"] if m["name"] == model]
+model, version, path, tags = sys.argv[1:]
+with open(tags, encoding="utf-8") as f:
+    found = [m for m in json.load(f)["models"] if m["name"] == model]
 if not found:
     sys.exit(f"PREFLIGHT: {model} is not in QWEN4_MODELS; pull it there first (ollama pull {model})")
 info = {"model": model, "digest": found[0]["digest"], "size": found[0]["size"],
