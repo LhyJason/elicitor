@@ -8,6 +8,10 @@ caller then names the group per call (SPEC §14, M7 details).
 The caller passes a `context` dict. String entries fill the prompt's `$name` placeholders; other
 entries (a `Slot`, a `Persona`) are there for the mock and for building the output model, and
 never reach the server.
+
+A role's prompt is the domain's own file when it has one, else the generic one from the package,
+and is read on the role's first call (SPEC Q24). Every prompt can also use the schema's wording
+placeholders (`prompt_constants`); the call's context wins on a clash.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from __future__ import annotations
 import functools
 import random
 import string
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +27,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
 
-from elicitor.schema import Slot
+from elicitor import resources
+from elicitor.schema import ORDINAL, Schema, Slot, Wording, load_schema
 
 AGENT = "agent"  # the agent's roles: update, phrase, imagine
 USER = "user"  # the simulated user's roles: simulate, backstory; the judge study's pair
@@ -136,6 +142,51 @@ def load_prompt(path: str | Path) -> Prompt:
     )
 
 
+class LazyPrompt:
+    """A prompt file read on first use, rendered with the schema's wording placeholders under
+    the call's context (SPEC Q24)."""
+
+    def __init__(self, path: str | Path, constants: Mapping[str, str] | None = None):
+        self.path = Path(path)
+        self.constants = dict(constants or {})
+        self._prompt: Prompt | None = None
+        self._lock = threading.Lock()
+
+    @property
+    def prompt(self) -> Prompt:
+        with self._lock:
+            if self._prompt is None:
+                self._prompt = load_prompt(self.path)
+            return self._prompt
+
+    def render(self, context: Mapping[str, Any]) -> list[dict[str, str]]:
+        text = {k: v for k, v in context.items() if isinstance(v, str)}
+        return self.prompt.render({**self.constants, **text})
+
+
+def _join(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def prompt_constants(schema: Schema | None) -> dict[str, str]:
+    """The placeholders every prompt can use, filled from the schema (SPEC Q24)."""
+    wording = schema.wording if schema is not None else Wording()
+    slots = schema.slots if schema is not None else ()
+    description = schema.description.strip() if schema is not None else ""
+    ordinal = [s.name.replace("_", " ") for s in slots if s.kind == ORDINAL]
+    return {
+        "user_noun": wording.user,
+        "agent_noun": wording.agent,
+        "item_noun": wording.item,
+        "domain_description": description
+        or f"Helping the {wording.user} choose the right {wording.item}.",
+        "topic_list": ", ".join(s.name.replace("_", " ") for s in slots),
+        "near_miss_rule": (
+            f"\n- For {_join(ordinal)}, a near miss is better than a far miss." if ordinal else ""
+        ),
+    }
+
+
 def value_lines(slot: Slot) -> str:
     """The slot's values as prompt lines: `- name: label`."""
     return "\n".join(f"- {v.name}: {v.label}" for v in slot.values)
@@ -148,7 +199,7 @@ def value_lines(slot: Slot) -> str:
 class Role:
     name: str
     group: str
-    prompt: Prompt
+    prompt: Prompt | LazyPrompt
     output: Callable[[Mapping[str, Any]], type[BaseModel]]
     mock: Callable[[Mapping[str, Any], random.Random], BaseModel]
     temperature: float
@@ -158,15 +209,25 @@ class Role:
 ROLE_NAMES = ("update", "phrase", "simulate", "imagine", "backstory", "plan", "judge", "pair")
 
 
-def build_roles(prompts_dir: str | Path) -> dict[str, Role]:
+def build_roles(prompts_dir: str | Path, schema: Schema | None = None) -> dict[str, Role]:
+    """The roles of a domain. `prompts_dir` is `data/<domain>/prompts` (it need not exist: every
+    role then reads the generic prompt). `schema` gives the wording placeholders; by default it
+    is read from the domain folder, `prompts_dir`'s parent, when that has a `schema.toml`."""
     from elicitor.llm import mock
 
     prompts_dir = Path(prompts_dir)
+    if schema is None and (prompts_dir.parent / "schema.toml").is_file():
+        schema = load_schema(prompts_dir.parent / "schema.toml")
+    constants = prompt_constants(schema)
+
+    def lazy(filename: str) -> LazyPrompt:
+        return LazyPrompt(resources.prompt_file(prompts_dir, filename), constants)
+
     return {
         "update": Role(
             name="update",
             group=AGENT,
-            prompt=load_prompt(prompts_dir / "update.txt"),
+            prompt=lazy("update.txt"),
             output=lambda ctx: update_model(ctx["slot"]),
             mock=mock.mock_update,
             temperature=0.0,
@@ -175,7 +236,7 @@ def build_roles(prompts_dir: str | Path) -> dict[str, Role]:
         "phrase": Role(
             name="phrase",
             group=AGENT,
-            prompt=load_prompt(prompts_dir / "phrase.txt"),
+            prompt=lazy("phrase.txt"),
             output=lambda ctx: PhraseReply,
             mock=mock.mock_phrase,
             temperature=0.7,
@@ -184,7 +245,7 @@ def build_roles(prompts_dir: str | Path) -> dict[str, Role]:
         "simulate": Role(
             name="simulate",
             group=USER,
-            prompt=load_prompt(prompts_dir / "simulate.txt"),
+            prompt=lazy("simulate.txt"),
             output=lambda ctx: SimulateReply,
             mock=mock.mock_simulate,
             temperature=0.8,
@@ -193,7 +254,7 @@ def build_roles(prompts_dir: str | Path) -> dict[str, Role]:
         "imagine": Role(
             name="imagine",
             group=AGENT,
-            prompt=load_prompt(prompts_dir / "imagine.txt"),
+            prompt=lazy("imagine.txt"),
             output=lambda ctx: SimulateReply,
             mock=mock.mock_imagine,
             temperature=0.8,
@@ -202,7 +263,7 @@ def build_roles(prompts_dir: str | Path) -> dict[str, Role]:
         "backstory": Role(
             name="backstory",
             group=USER,
-            prompt=load_prompt(prompts_dir / "backstory.txt"),
+            prompt=lazy("backstory.txt"),
             output=lambda ctx: BackstoryReply,
             mock=mock.mock_backstory,
             temperature=0.8,
@@ -213,7 +274,7 @@ def build_roles(prompts_dir: str | Path) -> dict[str, Role]:
         "plan": Role(
             name="plan",
             group=USER,
-            prompt=load_prompt(prompts_dir / "plan.txt"),
+            prompt=lazy("plan.txt"),
             output=lambda ctx: PlanReply,
             mock=mock.mock_plan,
             temperature=0.7,
@@ -222,7 +283,7 @@ def build_roles(prompts_dir: str | Path) -> dict[str, Role]:
         "judge": Role(
             name="judge",
             group=USER,
-            prompt=load_prompt(prompts_dir / "judge.txt"),
+            prompt=lazy("judge.txt"),
             output=lambda ctx: JudgeReply,
             mock=mock.mock_judge,
             temperature=0.0,
@@ -231,7 +292,7 @@ def build_roles(prompts_dir: str | Path) -> dict[str, Role]:
         "pair": Role(
             name="pair",
             group=USER,
-            prompt=load_prompt(prompts_dir / "pair.txt"),
+            prompt=lazy("pair.txt"),
             output=lambda ctx: PairReply,
             mock=mock.mock_pair,
             temperature=0.0,

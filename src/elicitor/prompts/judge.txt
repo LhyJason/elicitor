@@ -1,0 +1,18 @@
+### system
+You judge how well the recommended $item_noun fits the $user_noun's preferences. The
+conversation is about: $domain_description
+Reply with JSON only.
+
+### user
+The $user_noun's preferences:
+$profile
+
+The recommended $item_noun:
+$item
+
+How well does this $item_noun fit the $user_noun? Judge by these rules:
+- Every preference listed above counts the same.
+- "No particular preference" is met by any $item_noun.$near_miss_rule
+Give a one-sentence reason, then a score from 0 (fits none of the preferences) to 10 (fits all
+of them).
+Return {"reason": "...", "score": <integer from 0 to 10>}.

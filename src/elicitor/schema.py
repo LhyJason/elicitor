@@ -13,6 +13,22 @@ ORDINAL = "ordinal"
 AT_MOST = "at_most"  # constraint: the item's bin must not be above the user's (e.g. budget)
 EXACT = "exact"  # constraint: the item's bin must be the user's (e.g. trip length)
 
+# `[data]` keys (SPEC §4, Q25). `catalog` is "generated" (by `make-data`) or "provided" (by hand).
+DATA_KEYS = frozenset(
+    {"persona_seed", "n_dev", "n_eval", "catalog_seed", "catalog_size", "catalog"}
+)
+GENERATED = "generated"
+PROVIDED = "provided"
+
+
+@dataclass(frozen=True)
+class Wording:
+    """How the generic prompts name the two sides and the thing recommended (SPEC Q24)."""
+
+    user: str = "user"
+    agent: str = "assistant"
+    item: str = "option"
+
 
 @dataclass(frozen=True)
 class Value:
@@ -56,6 +72,7 @@ class Schema:
     description: str
     slots: tuple[Slot, ...]
     data: dict[str, Any] = field(default_factory=dict)
+    wording: Wording = field(default_factory=Wording)
 
     @property
     def slot_names(self) -> tuple[str, ...]:
@@ -67,6 +84,11 @@ class Schema:
                 return s
         raise KeyError(f"unknown slot {name!r}")
 
+    @property
+    def catalog_source(self) -> str:
+        """`generated` (by `make-data`) or `provided` (written by hand; SPEC Q25)."""
+        return str(self.data.get("catalog", GENERATED))
+
 
 def load_schema(path: str | Path) -> Schema:
     with open(path, "rb") as f:
@@ -77,21 +99,50 @@ def load_schema(path: str | Path) -> Schema:
         label=no_pref_raw.get("label", "no particular preference"),
         keywords=tuple(no_pref_raw.get("keywords", ["no preference"])),
     )
-    slots = tuple(_parse_slot(name, body, no_pref) for name, body in raw["slot"].items())
+    if "domain" not in raw:
+        raise ValueError("schema needs a top-level 'domain' name")
+    slots = tuple(_parse_slot(name, body, no_pref) for name, body in raw.get("slot", {}).items())
     if not slots:
         raise ValueError("schema has no slots")
     return Schema(
         domain=raw["domain"],
         description=raw.get("description", ""),
         slots=slots,
-        data=dict(raw.get("data", {})),
+        data=_parse_data(raw.get("data", {})),
+        wording=_parse_wording(raw.get("wording", {})),
     )
 
 
+def _parse_data(data: dict[str, Any]) -> dict[str, Any]:
+    unknown = set(data) - DATA_KEYS
+    if unknown:
+        raise ValueError(f"[data]: unknown keys {sorted(unknown)}")
+    if data.get("catalog", GENERATED) not in (GENERATED, PROVIDED):
+        raise ValueError(f"[data] catalog must be {GENERATED!r} or {PROVIDED!r}")
+    return dict(data)
+
+
+def _parse_wording(wording: dict[str, Any]) -> Wording:
+    names = {"user", "agent", "item"}
+    unknown = set(wording) - names
+    if unknown:
+        raise ValueError(f"[wording]: unknown keys {sorted(unknown)}; use {sorted(names)}")
+    for key, value in wording.items():
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"[wording] {key} must be a non-empty string")
+    return Wording(**{k: v.strip() for k, v in wording.items()})
+
+
 def _parse_slot(name: str, body: dict[str, Any], no_pref: Value) -> Slot:
+    for key in ("kind", "question", "values"):
+        if key not in body:
+            raise ValueError(f"slot {name}: missing {key!r}")
     kind = body["kind"]
     if kind not in (CATEGORICAL, ORDINAL):
         raise ValueError(f"slot {name}: unknown kind {kind!r}")
+    for v in body["values"]:
+        if not isinstance(v, dict) or "name" not in v or "label" not in v:
+            raise ValueError(f"slot {name}: every value needs a name and a label")
     values = [
         Value(v["name"], v["label"], tuple(k.lower() for k in v.get("keywords", ())))
         for v in body["values"]
@@ -109,6 +160,8 @@ def _parse_slot(name: str, body: dict[str, Any], no_pref: Value) -> Slot:
     edges: tuple[float, ...] = ()
     constraint = ""
     if kind == ORDINAL:
+        if "edges" not in body:
+            raise ValueError(f"slot {name}: missing 'edges'")
         edges = tuple(float(e) for e in body["edges"])
         if len(edges) != len(values) - 1 or list(edges) != sorted(set(edges)):
             raise ValueError(f"slot {name}: need {len(values) - 1} strictly increasing edges")

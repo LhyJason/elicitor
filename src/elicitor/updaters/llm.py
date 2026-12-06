@@ -18,8 +18,13 @@ from elicitor.llm.roles import SCORE_MAX, update_scores, value_lines
 from elicitor.questions import Question
 from elicitor.schema import CATEGORICAL
 
+# Travel's `update.txt` reads this note, word for word. The generic prompt reads the same rule
+# with the schema's user noun, `$no_preference_rule` (SPEC Q24).
 _NO_PREFERENCE_NOTE = (
     '\nScore "no_preference" high when the traveller says they do not mind or have no preference.'
+)
+_NO_PREFERENCE_RULE = (
+    '\nScore "no_preference" high when the {user} says they do not mind or have no preference.'
 )
 
 
@@ -41,6 +46,7 @@ class LLMUpdater:
         self, belief: Belief, question: Question, text: str, answer: str
     ) -> tuple[Belief, dict[str, Any]]:
         slot = belief.schema.slot(question.slot)
+        categorical = slot.kind == CATEGORICAL
         record: dict[str, Any] = {"slot": slot.name}
         if not answer.strip():
             record["skipped"] = "empty answer"
@@ -52,7 +58,10 @@ class LLMUpdater:
             "values": value_lines(slot),
             "question": text,
             "answer": answer,
-            "no_preference_note": _NO_PREFERENCE_NOTE if slot.kind == CATEGORICAL else "",
+            "no_preference_note": _NO_PREFERENCE_NOTE if categorical else "",
+            "no_preference_rule": (
+                _NO_PREFERENCE_RULE.format(user=belief.schema.wording.user) if categorical else ""
+            ),
         }
         try:
             reply = self.client.call("update", context, seed=0)

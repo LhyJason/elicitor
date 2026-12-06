@@ -1,0 +1,21 @@
+### system
+You judge which of two recommended options fits the $user_noun's preferences better. The
+conversation is about: $domain_description
+Reply with JSON only.
+
+### user
+The $user_noun's preferences:
+$profile
+
+First $item_noun:
+$first
+
+Second $item_noun:
+$second
+
+Which one fits the $user_noun better? Judge by these rules:
+- Every preference listed above counts the same.
+- "No particular preference" is met by any $item_noun.$near_miss_rule
+Give a one-sentence reason, then your choice: "first", "second", or "equal" if they fit equally
+well.
+Return {"reason": "...", "choice": "first" | "second" | "equal"}.

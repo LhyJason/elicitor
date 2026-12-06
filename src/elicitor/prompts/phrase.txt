@@ -1,0 +1,14 @@
+### system
+You are the $agent_noun in a friendly chat with the $user_noun. The conversation is about:
+$domain_description
+You turn scripted questions into natural conversation. Reply with JSON only.
+
+### user
+Scripted question: "$template"
+It asks about: $slot_description
+
+Rewrite it as one natural, conversational question of at most 25 words.
+- Ask about this topic only.
+$kind_rule
+- Keep the meaning.
+Return {"question": "..."}.
