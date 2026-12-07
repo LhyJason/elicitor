@@ -4,6 +4,11 @@ A selector looks at the current belief and the turns so far and returns the next
 None when it has nothing left to ask. `fixed`, `random` and `max_entropy` ask open questions and
 never ask a slot twice; re-asking only pays off with noisy answers, which the EIG selectors model
 explicitly (they never repeat a question, but may ask another one on the same slot).
+
+In a schema with an `[importance]` table (SPEC Q29) every slot has two things to ask about, its
+value and its importance level. `fixed`, `random` and `max_entropy` ask each of them once
+(`unasked_questions`), and the EIG selectors score importance questions with the others.
+`evoi` (SPEC Q31) asks for what the recommendation gains, not for what the belief gains.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ if TYPE_CHECKING:
     from elicitor.episode import Turn
     from elicitor.llm import LLMClient
     from elicitor.questions import Question
+    from elicitor.recommender import Recommender
 
 
 class Selector(Protocol):
@@ -34,11 +40,39 @@ def unasked_slots(belief: Belief, history: Sequence[Turn]) -> list[str]:
     return [name for name in belief.schema.slot_names if name not in asked]
 
 
+def unasked_questions(belief: Belief, history: Sequence[Turn]) -> list[Question]:
+    """The open question of every slot whose value has not been asked about, in schema order;
+    then, in a schema with importance levels, the importance question of every slot it has not
+    been put to. Without levels this is `unasked_slots` as questions."""
+    from elicitor.questions import IMPORTANCE, Question
+
+    schema = belief.schema
+    about_value = {t.question.slot for t in history if t.question.kind != IMPORTANCE}
+    out = [Question(name) for name in schema.slot_names if name not in about_value]
+    if schema.importance is not None:
+        about_level = {t.question.slot for t in history if t.question.kind == IMPORTANCE}
+        out += [Question(name, IMPORTANCE) for name in schema.slot_names if name not in about_level]
+    return out
+
+
+def asked_entropy(belief: Belief, question: Question) -> float:
+    """Entropy, in bits, of what the question asks about: the slot's value or its level."""
+    from elicitor.questions import IMPORTANCE
+
+    if question.kind == IMPORTANCE:
+        return belief.importance_entropy(question.slot)
+    return belief.entropy(question.slot)
+
+
 def make_selector(
-    name: str, client: LLMClient | None = None, seed: int = 0, **params: Any
+    name: str,
+    client: LLMClient | None = None,
+    seed: int = 0,
+    recommender: Recommender | None = None,
+    **params: Any,
 ) -> Selector:
     """`params` come from the experiment file's `[selector.<name>]` table. `eig_mc` also needs
-    the LLM client and the replicate seed."""
+    the LLM client and the replicate seed, and `evoi` the recommender (the catalog)."""
     from elicitor.selectors.eig import EIGSelector, EntropyChoiceSelector, OpenEIGSelector
     from elicitor.selectors.entropy import MaxEntropySelector
     from elicitor.selectors.fixed import FixedSelector
@@ -58,7 +92,13 @@ def make_selector(
         if client is None:
             raise ValueError("the eig_mc selector needs an LLM client")
         return MCEIGSelector(client, seed, **params)
+    if name == "evoi":
+        from elicitor.selectors.evoi import EVOISelector
+
+        if recommender is None:
+            raise ValueError("the evoi selector needs a catalog")
+        return EVOISelector(recommender, **params)
     if name not in registry:
-        choices = sorted([*registry, "eig_mc"])
+        choices = sorted([*registry, "eig_mc", "evoi"])
         raise ValueError(f"unknown selector {name!r}; choose from {choices}")
     return registry[name](**params)

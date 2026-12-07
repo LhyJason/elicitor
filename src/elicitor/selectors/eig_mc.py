@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 from elicitor.belief import Belief
 from elicitor.llm import LLMClient, LLMParseError
 from elicitor.phrasing import template_question
-from elicitor.questions import Question
+from elicitor.questions import KINDS, Question
 from elicitor.rng import derive_seed
 from elicitor.selectors.eig import TIE, EIGSelector
 from elicitor.updaters.llm import LLMUpdater
@@ -44,7 +44,9 @@ class MCEIGSelector:
             raise ValueError("shortlist and samples must be positive")
         self.client = client
         self.seed = seed
-        self.analytic = EIGSelector(rho=rho)
+        # Value questions only: imagining and reading importance answers comes with the LLM
+        # path for importance (SPEC Q29).
+        self.analytic = EIGSelector(kinds=KINDS, rho=rho)
         self.shortlist = shortlist
         self.samples = samples
         self.reader = LLMUpdater(client)

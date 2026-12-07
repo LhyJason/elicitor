@@ -26,7 +26,7 @@ from elicitor.catalog import load_catalog
 from elicitor.episode import CONFIDENT, run_episode
 from elicitor.experiments.config import Arm, ExperimentConfig
 from elicitor.experiments.store import RunStore, cell_id, sum_stats, write_text_atomic
-from elicitor.metrics import BELIEF_METRICS, OUTCOME_METRICS
+from elicitor.metrics import BELIEF_METRICS, IMPORTANCE_METRICS, OUTCOME_METRICS
 from elicitor.personas import Persona, load_personas
 from elicitor.phrasing import Phraser, make_phraser
 from elicitor.recommender import Recommender
@@ -42,6 +42,16 @@ SUMMARY_FIELDS = (
     "arm", "budget", "episodes", *BELIEF_METRICS, *OUTCOME_METRICS, "turns", "confident_share",
     "leak_rate",
 )  # fmt: skip
+
+
+def summary_fields(rows: list[dict[str, Any]]) -> tuple[str, ...]:
+    """`SUMMARY_FIELDS`, with the importance metrics after the belief metrics when the rows have
+    them (a schema with an [importance] table; SPEC Q30)."""
+    extra = tuple(m for m in IMPORTANCE_METRICS if rows and m in rows[0])
+    if not extra:
+        return SUMMARY_FIELDS
+    at = SUMMARY_FIELDS.index(BELIEF_METRICS[-1]) + 1
+    return (*SUMMARY_FIELDS[:at], *extra, *SUMMARY_FIELDS[at:])
 
 
 def run_experiment(
@@ -130,7 +140,11 @@ def _run_cells(
             replicate=replicate,
             budgets=config.budgets_for(arm),
             selector=make_selector(
-                arm.selector, client=client, seed=config.seed + replicate, **params
+                arm.selector,
+                client=client,
+                seed=config.seed + replicate,
+                recommender=recommender,
+                **params,
             ),
             updater=make_updater(
                 arm.updater, client=client, **config.updater_params.get(arm.updater, {})
@@ -264,7 +278,7 @@ def merge(store: RunStore, cells: list[str]) -> list[dict[str, Any]]:
     episodes = [json.loads(line) for text in texts for line in text.splitlines() if line]
     rows = summarize(episodes)
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=SUMMARY_FIELDS, lineterminator="\n")
+    writer = csv.DictWriter(buf, fieldnames=summary_fields(rows), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
     write_text_atomic(store.root / "summary.csv", buf.getvalue())
@@ -290,7 +304,8 @@ def summarize(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for (arm, budget), group in groups.items():
         n = len(group)
         row: dict[str, Any] = {"arm": arm, "budget": budget, "episodes": n}
-        for metric in (*BELIEF_METRICS, *OUTCOME_METRICS):
+        extra = tuple(m for m in IMPORTANCE_METRICS if m in group[0]["final_metrics"])
+        for metric in (*BELIEF_METRICS, *OUTCOME_METRICS, *extra):
             row[metric] = round(sum(e["final_metrics"][metric] for e in group) / n, 4)
         row["turns"] = round(sum(e["n_turns"] for e in group) / n, 3)
         row["confident_share"] = round(sum(e["stop_reason"] == CONFIDENT for e in group) / n, 3)
@@ -302,7 +317,8 @@ def summarize(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def format_table(rows: list[dict[str, Any]]) -> str:
-    widths = {f: max(len(f), *(len(str(r[f])) for r in rows)) for f in SUMMARY_FIELDS}
-    lines = ["  ".join(f.ljust(widths[f]) for f in SUMMARY_FIELDS)]
-    lines += ["  ".join(str(r[f]).ljust(widths[f]) for f in SUMMARY_FIELDS) for r in rows]
+    fields = summary_fields(rows)
+    widths = {f: max(len(f), *(len(str(r[f])) for r in rows)) for f in fields}
+    lines = ["  ".join(f.ljust(widths[f]) for f in fields)]
+    lines += ["  ".join(str(r[f]).ljust(widths[f]) for f in fields) for r in rows]
     return "\n".join(lines)

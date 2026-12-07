@@ -1,0 +1,106 @@
+# A small domain with importance weights (SPEC Q28-Q31): choosing a phone. It exists for the
+# tests and for `experiments/m14_mock.toml`; it is not a domain of the experiments and does not
+# ship in the wheel. The personas and the catalog are written by `elicitor make-data`.
+#
+# The slots are chosen so that uncertainty and usefulness come apart: `colour` has the most
+# values, so it is the most uncertain slot, but few users find it important; `use` and `price`
+# have fewer values and matter to most.
+
+domain = "phone"
+description = "Choosing a mobile phone."
+
+[wording]
+user = "shopper"
+agent = "shop assistant"
+item = "phone"
+
+[data]
+persona_seed = 20261401
+n_dev = 12
+n_eval = 24
+catalog_seed = 20261402
+catalog_size = 60
+
+[no_preference]
+label = "no particular preference"
+keywords = [
+    "no particular preference", "no preference", "don't mind", "don't care", "either way",
+    "anything is fine",
+]
+
+# How much a slot counts for a shopper. The label completes "That is ... for me." and is always a
+# keyword; no keyword here may be a keyword of a slot's value.
+[importance]
+levels = [
+    { name = "minor", weight = 0.5, label = "nice to have", keywords = ["not a big deal", "a bonus"] },
+    { name = "normal", weight = 1.0, label = "important", keywords = ["matters to me", "fairly important"] },
+    { name = "major", weight = 2.0, label = "a must", keywords = ["essential", "deal-breaker", "non-negotiable"] },
+]
+prior = [0.3, 0.5, 0.2]
+question = "How much does {topic} matter to you?"
+
+[slot.colour]
+kind = "categorical"
+description = "The colour of the phone."
+question = "What colour would you like the phone to be?"
+topic = "the colour"
+importance_prior = [0.8, 0.15, 0.05]
+values = [
+    { name = "black", label = "a black phone", keywords = ["black"] },
+    { name = "white", label = "a white phone", keywords = ["white"] },
+    { name = "blue", label = "a blue phone", keywords = ["blue"] },
+    { name = "red", label = "a red phone", keywords = ["red"] },
+    { name = "green", label = "a green phone", keywords = ["green"] },
+]
+
+[slot.size]
+kind = "categorical"
+description = "How large the phone is in the hand."
+question = "What size of phone do you prefer?"
+topic = "the size"
+values = [
+    { name = "compact", label = "a compact phone", keywords = ["compact", "small", "one-handed"] },
+    { name = "large", label = "a large phone", keywords = ["large", "big screen", "big"] },
+]
+
+[slot.use]
+kind = "categorical"
+description = "What the shopper mainly uses a phone for."
+question = "What will you mainly use the phone for?"
+topic = "what the phone is best at"
+importance_prior = [0.1, 0.3, 0.6]
+values = [
+    { name = "photos", label = "taking photos", keywords = ["photos", "camera", "pictures"] },
+    { name = "games", label = "playing games", keywords = ["games", "gaming"] },
+    { name = "calls", label = "calls and messages", keywords = ["calls", "messages", "texting"] },
+]
+
+[slot.price]
+kind = "ordinal"
+description = "The price of the phone, in US dollars."
+question = "Roughly how much would you like to spend on the phone?"
+topic = "the price"
+unit = "USD"
+edges = [300, 700]
+constraint = "at_most"
+threshold_question = "Would you like to keep it under ${edge}?"
+importance_prior = [0.1, 0.3, 0.6]
+values = [
+    { name = "budget", label = "under $300", keywords = ["under $300", "cheap", "low-cost"] },
+    { name = "mid", label = "$300 to $700", keywords = ["$300 to $700", "mid-range"] },
+    { name = "premium", label = "over $700", keywords = ["over $700", "premium", "top of the range"] },
+]
+
+[slot.storage]
+kind = "ordinal"
+description = "The storage of the phone, in gigabytes."
+question = "How much storage do you need, in gigabytes?"
+topic = "the storage"
+unit = "GB"
+edges = [100, 200]
+constraint = "exact"
+values = [
+    { name = "s64", label = "64 GB", keywords = ["64 gb", "64gb"] },
+    { name = "s128", label = "128 GB", keywords = ["128 gb", "128gb"] },
+    { name = "s256", label = "256 GB", keywords = ["256 gb", "256gb"] },
+]

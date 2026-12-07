@@ -87,6 +87,45 @@ Things worth knowing:
 - **Descriptions** of the domain and the slots are read by every LLM prompt. Write them for a
   reader who knows nothing about your domain.
 
+## How much each slot matters
+
+By default every slot counts the same. Add an `[importance]` table and every simulated user gets
+an importance level per slot, which the agent does not know and can ask about ("How much does
+the price matter to you?"). An item's utility is then the weighted mean of its match scores, and
+the agent ranks items by expected weight times expected match.
+
+```toml
+[importance]
+levels = [                   # at least two; weights positive and increasing
+    { name = "minor", weight = 0.5, label = "nice to have", keywords = ["not a big deal"] },
+    { name = "normal", weight = 1.0, label = "important", keywords = ["matters to me"] },
+    { name = "major", weight = 2.0, label = "a must", keywords = ["essential", "deal-breaker"] },
+]
+prior = [0.3, 0.5, 0.2]      # one weight per level; default uniform
+question = "How much does {topic} matter to you?"   # this is the default
+
+[slot.price]
+topic = "the price"              # what {topic} becomes; default: the slot's name
+importance_prior = [0.1, 0.3, 0.6]   # this slot's own prior over the levels
+# ... the rest of the slot as before
+```
+
+- A level's **label** completes "That is ... for me." (the simulated user's answer) and is a
+  keyword, like a value's label. The rule updater looks for the level keywords in every answer
+  on a slot, also in answers about the slot's value ("16 GB, that is a must"), so keep them
+  apart from the keywords of your values; `check-domain` warns when they collide.
+- A user with **no preference** on a slot has no level there, and the slot does not count in
+  their utility.
+- `make-data` writes a level per slot into `personas.jsonl`, drawn by the priors. Run it again
+  after adding the table.
+- The selector **`evoi`** asks the question whose answer is expected to raise the best item's
+  score most, where `eig` asks the one that removes the most uncertainty. It needs a catalog and
+  works with or without the table.
+- The LLM updater, LLM simulator and LLM phrasing do not handle importance questions yet: use
+  the rule updater and the rule oracle (`[simulator] kind = "oracle"`) with a weighted schema.
+
+Without the table nothing changes. The details are in the SPEC, decisions Q28 to Q31.
+
 ## Checking a domain
 
 `elicitor check-domain <dir>` exits with 1 if it finds an error. It reports:

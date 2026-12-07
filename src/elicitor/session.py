@@ -54,9 +54,9 @@ class Session:
 
     `selector`, `updater` and `phraser` are names (as in an experiment file) or objects with the
     methods of the `Selector`, `Updater` and `Phraser` protocols. The LLM components (`llm`
-    updater or phraser, `eig_mc` selector) need `client`. `budget` is the largest number of
-    answered questions; None means no limit. `label` names the random streams, so two sessions
-    with the same seed and label ask the same questions.
+    updater or phraser, `eig_mc` selector) need `client`, and the `evoi` selector a `catalog`.
+    `budget` is the largest number of answered questions; None means no limit. `label` names the
+    random streams, so two sessions with the same seed and label ask the same questions.
     """
 
     def __init__(
@@ -78,8 +78,15 @@ class Session:
         if budget is not None and budget < 1:
             raise ValueError("budget must be positive, or None for no limit")
         self.schema = schema
+        self._recommender = Recommender(schema, catalog) if catalog is not None else None
         self.selector: Selector = (
-            make_selector(selector, client=client, seed=seed, **(selector_params or {}))
+            make_selector(
+                selector,
+                client=client,
+                seed=seed,
+                recommender=self._recommender,
+                **(selector_params or {}),
+            )
             if isinstance(selector, str)
             else selector
         )
@@ -98,7 +105,6 @@ class Session:
         self.turns: list[Turn] = []
         self.stop_reason = ""  # set when `next_question` returns None
         self._belief = Belief.prior(schema)
-        self._recommender = Recommender(schema, catalog) if catalog is not None else None
         self._pending: tuple[Question, str] | None = None
         self._times_asked: dict[str, int] = {}
         self._selector_rng = derive_rng(seed, label, self.arm, "selector")

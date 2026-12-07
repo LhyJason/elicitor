@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING, Protocol
 
-from elicitor.questions import CHOICE, OPEN, YESNO, Question
+from elicitor.questions import CHOICE, IMPORTANCE, OPEN, YESNO, Question
 from elicitor.schema import ORDINAL, Schema, Slot
 
 if TYPE_CHECKING:
@@ -34,6 +34,10 @@ def template_question(slot: Slot, question: Question) -> str:
     """The template wording of any question type (SPEC §8)."""
     if question.kind == OPEN:
         return slot.question
+    if question.kind == IMPORTANCE:
+        if slot.importance is None:
+            raise ValueError("the schema has no [importance] table to ask about")
+        return slot.importance.question.format(topic=slot.topic)
     if question.kind == CHOICE:
         labels = [slot.value(v).label for v in question.values]
         return f"Would you prefer {_join_options(labels)}?"
@@ -76,6 +80,8 @@ class LLMPhraser:
     def render(self, question: Question, rng: random.Random) -> str:
         from elicitor.llm import LLMParseError
 
+        if question.kind == IMPORTANCE:
+            raise ValueError("the llm phraser does not word importance questions yet (SPEC Q29)")
         template = self.template.render(question)
         slot = self.schema.slot(question.slot)
         context = {

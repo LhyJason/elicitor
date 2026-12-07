@@ -4,6 +4,9 @@ Ground truth is stratified: within each slot every value is used about equally o
 are shuffled independently. Backstories live in a separate `backstories.jsonl` beside the persona
 file (written once by an LLM in M5) and are merged at load time, so the persona file itself stays
 reproducible from the schema alone.
+
+In a schema with an `[importance]` table (SPEC Q28) a persona also has an importance level for
+every slot on which it has a preference; a `no_preference` slot has none and weighs nothing.
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from elicitor.jsonl import read_jsonl, write_jsonl
-from elicitor.schema import Schema
+from elicitor.schema import NO_PREFERENCE, Schema
 
 STYLES = ("direct", "vague", "rambling", "indifferent")
 DEV = "dev"
@@ -28,15 +31,19 @@ class Persona:
     style: str
     truth: dict[str, str]
     backstory: str = ""
+    importance: dict[str, str] | None = None  # slot -> level; None when the schema has no levels
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        out: dict[str, object] = {
             "id": self.id,
             "split": self.split,
             "style": self.style,
             "truth": self.truth,
-            "backstory": self.backstory,
         }
+        if self.importance is not None:
+            out["importance"] = self.importance
+        out["backstory"] = self.backstory
+        return out
 
     @classmethod
     def from_dict(cls, row: dict[str, object]) -> Persona:
@@ -46,6 +53,7 @@ class Persona:
             style=str(row["style"]),
             truth=dict(row["truth"]),  # type: ignore[arg-type]
             backstory=str(row.get("backstory", "")),
+            importance=dict(row["importance"]) if "importance" in row else None,  # type: ignore[arg-type]
         )
 
 
@@ -59,12 +67,54 @@ def stratified(values: tuple[str, ...], n: int, rng: random.Random) -> list[str]
     return out[:n]
 
 
+def stratified_by(
+    values: tuple[str, ...], probs: tuple[float, ...], n: int, rng: random.Random
+) -> list[str]:
+    """n draws in which every value's count is n times its probability, rounded by largest
+    remainder (ties to the value listed first), in random order."""
+    exact = [p * n for p in probs]
+    counts = [int(x) for x in exact]
+    by_remainder = sorted(range(len(values)), key=lambda i: -(exact[i] - counts[i]))
+    for i in by_remainder[: n - sum(counts)]:
+        counts[i] += 1
+    out = [v for v, c in zip(values, counts, strict=True) for _ in range(c)]
+    rng.shuffle(out)
+    return out
+
+
+def true_weights(
+    schema: Schema, truth: dict[str, str], importance: dict[str, str] | None
+) -> dict[str, float]:
+    """The weight of every slot for one user (SPEC Q28): 1 when the schema has no levels; else
+    the weight of the user's level, and 0 for a slot on which the user has no preference."""
+    if schema.importance is None:
+        return dict.fromkeys(schema.slot_names, 1.0)
+    weights = {}
+    for slot in schema.slots:
+        if truth[slot.name] == NO_PREFERENCE:
+            weights[slot.name] = 0.0
+            continue
+        if importance is None or slot.name not in importance:
+            raise ValueError(
+                f"slot {slot.name}: the persona has a preference but no importance level; "
+                "run `elicitor make-data` again after adding [importance] to the schema"
+            )
+        weights[slot.name] = schema.importance.level(importance[slot.name]).weight
+    return weights
+
+
 def generate_personas(schema: Schema, n_dev: int, n_eval: int, seed: int) -> list[Persona]:
     """Dev personas are spread evenly over answer styles, and so are eval personas."""
     rng = random.Random(seed)
     n = n_dev + n_eval
     columns = {s.name: stratified(s.value_names, n, rng) for s in schema.slots}
     styles = stratified(STYLES, n, rng)
+    # Drawn last, so adding [importance] to a schema changes no value and no style (SPEC Q28).
+    levels = {
+        s.name: stratified_by(s.importance.level_names, s.importance.prior, n, rng)
+        for s in schema.slots
+        if s.importance is not None
+    }
 
     # The first n_dev / len(STYLES) personas of each style go to dev.
     per_style = n_dev // len(STYLES)
@@ -77,7 +127,16 @@ def generate_personas(schema: Schema, n_dev: int, n_eval: int, seed: int) -> lis
         split = DEV if seen[style] < per_style else EVAL
         seen[style] += 1
         truth = {name: col[i] for name, col in columns.items()}
-        personas.append(Persona(id=f"p{i + 1:03d}", split=split, style=style, truth=truth))
+        importance = None
+        if schema.importance is not None:
+            importance = {
+                name: col[i] for name, col in levels.items() if truth[name] != NO_PREFERENCE
+            }
+        personas.append(
+            Persona(
+                id=f"p{i + 1:03d}", split=split, style=style, truth=truth, importance=importance
+            )
+        )
     return personas
 
 

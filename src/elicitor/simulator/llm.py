@@ -14,7 +14,7 @@ from pathlib import Path
 
 from elicitor.llm import LLMClient, LLMParseError
 from elicitor.personas import Persona
-from elicitor.questions import Question
+from elicitor.questions import IMPORTANCE, Question
 from elicitor.schema import Schema
 
 
@@ -39,6 +39,10 @@ class LLMSimulator:
         self.styles = styles
 
     def respond(self, question: Question, text: str, persona: Persona, rng: random.Random) -> str:
+        if question.kind == IMPORTANCE:
+            raise ValueError(
+                "the llm simulator does not answer importance questions yet (SPEC Q29)"
+            )
         slot = self.schema.slot(question.slot)
         context = {
             "slot": slot,

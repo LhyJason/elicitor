@@ -4,6 +4,9 @@ Candidates are every question type allowed on every slot (`questions.candidates`
 under the answer model of `answer_model`. The same question is never asked twice, since a real
 user would repeat the same answer, but another question on a slot already asked is allowed: with
 noisy answers a yes/no check after an open question can be worth more than a new slot.
+
+In a schema with an `[importance]` table the importance question of every slot is a candidate
+too (SPEC Q29); its EIG is about the slot's level, in bits like the others.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from elicitor.answer_model import AnswerModel
 from elicitor.belief import Belief
-from elicitor.questions import CHOICE, KINDS, OPEN, Question, candidates
+from elicitor.questions import ALL_KINDS, CHOICE, IMPORTANCE, OPEN, Question, candidates
 
 if TYPE_CHECKING:
     from elicitor.episode import Turn
@@ -27,12 +30,13 @@ class EIGSelector:
     name = "eig"
 
     def __init__(
-        self, kinds: Sequence[str] = KINDS, rho: float | Mapping[str, float] = 0.8
+        self, kinds: Sequence[str] = ALL_KINDS, rho: float | Mapping[str, float] = 0.8
     ) -> None:
-        unknown = set(kinds) - set(KINDS)
+        # `importance` yields candidates only in a schema with importance levels.
+        unknown = set(kinds) - set(ALL_KINDS)
         if unknown or not kinds:
-            raise ValueError(f"kinds must be a non-empty subset of {list(KINDS)}")
-        self.kinds = tuple(k for k in KINDS if k in kinds)
+            raise ValueError(f"kinds must be a non-empty subset of {list(ALL_KINDS)}")
+        self.kinds = tuple(k for k in ALL_KINDS if k in kinds)
         self.model = AnswerModel(rho)
 
     def scores(self, belief: Belief, history: Sequence[Turn]) -> list[tuple[Question, float]]:
@@ -76,12 +80,15 @@ class EntropyChoiceSelector:
     def choose(
         self, belief: Belief, history: Sequence[Turn], rng: random.Random
     ) -> Question | None:
-        from elicitor.selectors import unasked_slots
+        from elicitor.selectors import asked_entropy, unasked_questions
 
-        remaining = unasked_slots(belief, history)
+        remaining = unasked_questions(belief, history)
         if not remaining:
             return None
-        slot = belief.schema.slot(max(remaining, key=belief.entropy))
+        target = max(remaining, key=lambda q: asked_entropy(belief, q))
+        if target.kind == IMPORTANCE:
+            return target  # already a question with a closed list of answers
+        slot = belief.schema.slot(target.slot)
         best: tuple[Question, float] | None = None
         for q in candidates(slot, (CHOICE,)):
             gain = self.model.eig(belief, q)

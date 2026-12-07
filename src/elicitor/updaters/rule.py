@@ -16,6 +16,11 @@ whose noise-free outcome was named keeps weight 1 and every other value gets
 
 which is P(answer is w | f(true value) != w) / P(answer is w | f(true value) == w). A negated
 outcome is multiplied by eps. An answer with no match leaves the belief unchanged.
+
+In a schema with an `[importance]` table (SPEC Q29) the answer is also searched for the keywords
+of the importance levels, with the same negation rule. On an importance question that is all
+that is read; on a value question it is read after the value. A level that is named updates the
+slot's level distribution with the likelihood above, the levels being the outcomes.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from elicitor.answer_model import AnswerModel
 from elicitor.belief import Belief
 from elicitor.questions import (
     CHOICE,
+    IMPORTANCE,
     NO,
     OPEN,
     OTHER,
@@ -39,7 +45,7 @@ from elicitor.questions import (
     noise_free_outcome,
     outcomes,
 )
-from elicitor.schema import ORDINAL, Slot
+from elicitor.schema import ORDINAL, Importance, Slot
 
 NEGATIONS = frozenset(
     {"not", "no", "never", "don't", "dont", "doesn't", "isn't", "without", "hate", "avoid", "skip"}
@@ -86,6 +92,19 @@ def find_mentions(slot: Slot, answer: str) -> tuple[list[str], list[str]]:
                 (negated if _is_negated(text, m.start()) else positive).add(value.name)
     negated -= positive
     order = slot.value_names
+    return [v for v in order if v in positive], [v for v in order if v in negated]
+
+
+def find_levels(importance: Importance, answer: str) -> tuple[list[str], list[str]]:
+    """Importance levels named in the answer, split into (positive, negated), in schema order."""
+    text = answer.lower().replace("’", "'")
+    positive, negated = set(), set()
+    for level in importance.levels:
+        for keyword in level.keywords:
+            for m in _keyword_pattern(keyword).finditer(text):
+                (negated if _is_negated(text, m.start()) else positive).add(level.name)
+    negated -= positive
+    order = importance.level_names
     return [v for v in order if v in positive], [v for v in order if v in negated]
 
 
@@ -154,20 +173,49 @@ class RuleUpdater:
         self, belief: Belief, question: Question, text: str, answer: str
     ) -> tuple[Belief, dict[str, Any]]:
         slot = belief.schema.slot(question.slot)
+        if question.kind == IMPORTANCE:
+            belief, levels = self._read_level(belief, slot, answer)
+            matched = any(levels.values())
+            return belief, {"slot": slot.name, "importance": levels, "matched": matched}
         positive, negated, extra = parse_outcomes(slot, question, answer)
         record: dict[str, Any] = {"slot": slot.name, "positive": positive, "negated": negated}
         record.update(extra)
-        if not positive and not negated:
-            record["matched"] = False
-            return belief, record
+        read = bool(positive or negated)
+        if read:
+            eps = self.model.eps(slot, question)
+            likelihood = []
+            for value in slot.value_names:
+                outcome = noise_free_outcome(question, value)
+                weight = 1.0 if not positive or outcome in positive else eps
+                if outcome in negated:
+                    weight *= eps
+                likelihood.append(weight)
+            belief = belief.update(slot.name, likelihood)
+        if slot.importance is not None:
+            # An answer to a value question may also say how much the slot matters (SPEC Q29).
+            belief, levels = self._read_level(belief, slot, answer)
+            if any(levels.values()):
+                record["importance"] = levels
+                read = True
+        record["matched"] = read
+        return belief, record
 
-        eps = self.model.eps(slot, question)
+    def _read_level(
+        self, belief: Belief, slot: Slot, answer: str
+    ) -> tuple[Belief, dict[str, list[str]]]:
+        """Update the slot's level distribution from the level keywords in the answer; also
+        returns the levels found, for the log."""
+        if slot.importance is None:
+            raise ValueError("the schema has no [importance] table to ask about")
+        positive, negated = find_levels(slot.importance, answer)
+        levels = {"positive": positive, "negated": negated}
+        if not positive and not negated:
+            return belief, levels
+        eps = self.model.eps(slot, Question(slot.name, IMPORTANCE))
         likelihood = []
-        for value in slot.value_names:
-            outcome = noise_free_outcome(question, value)
-            weight = 1.0 if not positive or outcome in positive else eps
-            if outcome in negated:
+        for level in slot.importance.level_names:
+            weight = 1.0 if not positive or level in positive else eps
+            if level in negated:
                 weight *= eps
             likelihood.append(weight)
-        record["matched"] = True
-        return belief.update(slot.name, likelihood), record
+        return belief.update_importance(slot.name, likelihood), levels

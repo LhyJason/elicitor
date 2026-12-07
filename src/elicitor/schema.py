@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +38,42 @@ class Value:
 
 
 @dataclass(frozen=True)
+class Level:
+    """One importance level (SPEC Q28): how much a slot counts for a user who has it."""
+
+    name: str
+    weight: float
+    label: str
+    keywords: tuple[str, ...]
+
+
+DEFAULT_IMPORTANCE_QUESTION = "How much does {topic} matter to you?"
+
+
+@dataclass(frozen=True)
+class Importance:
+    """The `[importance]` table, or one slot's copy of it with that slot's prior (SPEC Q28)."""
+
+    levels: tuple[Level, ...]
+    prior: tuple[float, ...]
+    question: str = DEFAULT_IMPORTANCE_QUESTION
+
+    @property
+    def level_names(self) -> tuple[str, ...]:
+        return tuple(level.name for level in self.levels)
+
+    @property
+    def weights(self) -> tuple[float, ...]:
+        return tuple(level.weight for level in self.levels)
+
+    def index(self, name: str) -> int:
+        return self.level_names.index(name)
+
+    def level(self, name: str) -> Level:
+        return self.levels[self.index(name)]
+
+
+@dataclass(frozen=True)
 class Slot:
     name: str
     kind: str
@@ -49,6 +85,8 @@ class Slot:
     unit: str = ""
     threshold_question: str = ""  # ordinal only: yes/no template with an {edge} placeholder
     constraint: str = ""  # ordinal only: AT_MOST or EXACT (SPEC §10)
+    importance: Importance | None = None  # the schema's levels with this slot's prior (Q28)
+    topic: str = ""  # how the importance question names the slot
 
     @property
     def value_names(self) -> tuple[str, ...]:
@@ -73,6 +111,7 @@ class Schema:
     slots: tuple[Slot, ...]
     data: dict[str, Any] = field(default_factory=dict)
     wording: Wording = field(default_factory=Wording)
+    importance: Importance | None = None  # None: the feature is off, every weight is 1 (Q28)
 
     @property
     def slot_names(self) -> tuple[str, ...]:
@@ -101,7 +140,10 @@ def load_schema(path: str | Path) -> Schema:
     )
     if "domain" not in raw:
         raise ValueError("schema needs a top-level 'domain' name")
-    slots = tuple(_parse_slot(name, body, no_pref) for name, body in raw.get("slot", {}).items())
+    importance = _parse_importance(raw["importance"]) if "importance" in raw else None
+    slots = tuple(
+        _parse_slot(name, body, no_pref, importance) for name, body in raw.get("slot", {}).items()
+    )
     if not slots:
         raise ValueError("schema has no slots")
     return Schema(
@@ -110,6 +152,7 @@ def load_schema(path: str | Path) -> Schema:
         slots=slots,
         data=_parse_data(raw.get("data", {})),
         wording=_parse_wording(raw.get("wording", {})),
+        importance=importance,
     )
 
 
@@ -133,7 +176,52 @@ def _parse_wording(wording: dict[str, Any]) -> Wording:
     return Wording(**{k: v.strip() for k, v in wording.items()})
 
 
-def _parse_slot(name: str, body: dict[str, Any], no_pref: Value) -> Slot:
+def _parse_importance(table: dict[str, Any]) -> Importance:
+    names = {"levels", "prior", "question"}
+    unknown = set(table) - names
+    if unknown:
+        raise ValueError(f"[importance]: unknown keys {sorted(unknown)}; use {sorted(names)}")
+    raw_levels = table.get("levels", [])
+    for lv in raw_levels:
+        if not isinstance(lv, dict) or not {"name", "weight", "label"} <= set(lv):
+            raise ValueError("[importance]: every level needs a name, a weight and a label")
+    levels = tuple(
+        Level(
+            name=lv["name"],
+            weight=float(lv["weight"]),
+            # As for values, the label is always a keyword.
+            label=lv["label"],
+            keywords=(lv["label"].lower(), *(k.lower() for k in lv.get("keywords", ()))),
+        )
+        for lv in raw_levels
+    )
+    if len(levels) < 2:
+        raise ValueError("[importance]: needs at least 2 levels")
+    if len({lv.name for lv in levels}) != len(levels):
+        raise ValueError("[importance]: duplicate level names")
+    weights = [lv.weight for lv in levels]
+    if weights[0] <= 0 or any(a >= b for a, b in zip(weights, weights[1:], strict=False)):
+        raise ValueError("[importance]: weights must be positive and strictly increasing")
+    question = table.get("question", DEFAULT_IMPORTANCE_QUESTION)
+    if not isinstance(question, str) or "{topic}" not in question:
+        raise ValueError("[importance] question must be a string with a {topic} placeholder")
+    prior = _parse_level_prior("[importance]", table.get("prior", "uniform"), len(levels))
+    return Importance(levels=levels, prior=prior, question=question)
+
+
+def _parse_level_prior(where: str, prior: str | list[float], n: int) -> tuple[float, ...]:
+    if prior == "uniform":
+        return tuple([1.0 / n] * n)
+    weights = [float(w) for w in prior]
+    if len(weights) != n or any(w <= 0 for w in weights):
+        raise ValueError(f"{where}: the importance prior needs {n} positive weights")
+    total = sum(weights)
+    return tuple(w / total for w in weights)
+
+
+def _parse_slot(
+    name: str, body: dict[str, Any], no_pref: Value, importance: Importance | None = None
+) -> Slot:
     for key in ("kind", "question", "values"):
         if key not in body:
             raise ValueError(f"slot {name}: missing {key!r}")
@@ -171,6 +259,16 @@ def _parse_slot(name: str, body: dict[str, Any], no_pref: Value) -> Slot:
     elif "constraint" in body or "threshold_question" in body:
         raise ValueError(f"slot {name}: only ordinal slots take a constraint or threshold question")
 
+    if importance is None:
+        if "importance_prior" in body:
+            raise ValueError(f"slot {name}: importance_prior needs an [importance] table")
+    elif "importance_prior" in body:
+        prior = _parse_level_prior(f"slot {name}", body["importance_prior"], len(importance.levels))
+        importance = replace(importance, prior=prior)
+    topic = body.get("topic", name.replace("_", " "))
+    if not isinstance(topic, str) or not topic.strip():
+        raise ValueError(f"slot {name}: topic must be a non-empty string")
+
     return Slot(
         name=name,
         kind=kind,
@@ -182,6 +280,8 @@ def _parse_slot(name: str, body: dict[str, Any], no_pref: Value) -> Slot:
         unit=body.get("unit", ""),
         threshold_question=body.get("threshold_question", ""),
         constraint=constraint,
+        importance=importance,
+        topic=topic.strip(),
     )
 
 

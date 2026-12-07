@@ -47,6 +47,8 @@ class Turn:
             "leaks": list(self.leaks),
             "metrics": {k: round(v, 6) for k, v in self.metrics.items()},
             "belief": self.belief.to_dict(),
+            # Only in a schema with importance levels (SPEC Q28).
+            **({"importance": self.belief.importance_dict()} if self.belief.has_importance else {}),
         }
 
 
@@ -100,10 +102,10 @@ def run_episode(
 
     def metrics(belief: Belief) -> dict[str, float]:
         nonlocal ranking
-        out = belief_metrics(belief, persona.truth)
+        out = belief_metrics(belief, persona.truth, persona.importance)
         if recommender is not None:
             ranking = recommender.rank(belief)
-            out.update(outcome_metrics(recommender, ranking, persona.truth))
+            out.update(outcome_metrics(recommender, ranking, persona.truth, persona.importance))
         return out
 
     selector_rng = derive_rng(seed, persona.id, arm, "selector")
