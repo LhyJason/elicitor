@@ -10,6 +10,15 @@ Three types, all about one slot:
 
 `noise_free_outcome` is the answer a user with a given true value gives when they answer
 reliably; the noise model on top of it lives in `answer_model`.
+
+A schema with an `[importance]` table has a fourth type (SPEC Q29), about how much the slot
+counts rather than which value is wanted:
+
+- importance: "how much does it matter?"; the outcomes are the schema's importance levels.
+
+It is kept out of `KINDS`, the value types, so everything written for those three is unchanged.
+For an importance question the "value" of `noise_free_outcome` and of the answer model is the
+user's level.
 """
 
 from __future__ import annotations
@@ -22,7 +31,9 @@ from elicitor.schema import CATEGORICAL, ORDINAL, Slot
 OPEN = "open"
 CHOICE = "choice"
 YESNO = "yesno"
-KINDS = (OPEN, CHOICE, YESNO)
+KINDS = (OPEN, CHOICE, YESNO)  # the questions about a slot's value
+IMPORTANCE = "importance"
+ALL_KINDS = (*KINDS, IMPORTANCE)
 
 OTHER = "other"
 YES = "yes"
@@ -36,9 +47,9 @@ class Question:
     values: tuple[str, ...] = ()  # choice: the offered values; yes/no: the values meaning "yes"
 
     def __post_init__(self) -> None:
-        if self.kind not in KINDS:
+        if self.kind not in ALL_KINDS:
             raise ValueError(f"unknown question kind {self.kind!r}")
-        if (self.kind == OPEN) != (not self.values):
+        if (self.kind in (OPEN, IMPORTANCE)) != (not self.values):
             raise ValueError("open questions take no values; choice and yes/no questions do")
 
     def to_dict(self) -> dict[str, object]:
@@ -48,7 +59,18 @@ class Question:
         return out
 
 
+def states(slot: Slot, question: Question) -> tuple[str, ...]:
+    """What the question is about: the slot's values, or its importance levels."""
+    if question.kind == IMPORTANCE:
+        if slot.importance is None:
+            raise ValueError("the schema has no [importance] table to ask about")
+        return slot.importance.level_names
+    return slot.value_names
+
+
 def outcomes(slot: Slot, question: Question) -> tuple[str, ...]:
+    if question.kind == IMPORTANCE:
+        return states(slot, question)
     if question.kind == OPEN:
         return slot.value_names
     if question.kind == CHOICE:
@@ -57,7 +79,7 @@ def outcomes(slot: Slot, question: Question) -> tuple[str, ...]:
 
 
 def noise_free_outcome(question: Question, value: str) -> str:
-    if question.kind == OPEN:
+    if question.kind in (OPEN, IMPORTANCE):
         return value
     if question.kind == CHOICE:
         return value if value in question.values else OTHER
@@ -65,7 +87,8 @@ def noise_free_outcome(question: Question, value: str) -> str:
 
 
 def candidates(slot: Slot, kinds: tuple[str, ...] = KINDS) -> list[Question]:
-    """Every question on one slot, in the order open, choice, yes/no (SPEC §7)."""
+    """Every question on one slot, in the order open, choice, yes/no (SPEC §7), then the
+    importance question when `kinds` names it and the schema has levels (SPEC Q29)."""
     out = []
     if OPEN in kinds:
         out.append(Question(slot.name))
@@ -80,4 +103,6 @@ def candidates(slot: Slot, kinds: tuple[str, ...] = KINDS) -> list[Question]:
             # "Below edge i?": yes means one of the first i bins.
             names = slot.value_names
             out += [Question(slot.name, YESNO, names[:i]) for i in range(1, len(names))]
+    if IMPORTANCE in kinds and slot.importance is not None:
+        out.append(Question(slot.name, IMPORTANCE))
     return out

@@ -194,6 +194,30 @@ def _check_slots(schema: Schema, report: DomainReport) -> None:
                 f"keyword {keyword!r} is in several slots ({', '.join(sorted(slots))}); an "
                 "answer that uses it counts as mentioning each"
             )
+    if schema.importance is not None:
+        _check_levels(schema, owners, report)
+
+
+def _check_levels(schema: Schema, owners: dict[str, set[str]], report: DomainReport) -> None:
+    """The importance levels' keywords (SPEC Q29): the rule updater looks for them in every
+    answer, so one must not belong to two levels, and should not be a value's keyword too."""
+    assert schema.importance is not None
+    by_keyword: dict[str, list[str]] = {}
+    for level in schema.importance.levels:
+        for keyword in dict.fromkeys(level.keywords):
+            by_keyword.setdefault(keyword, []).append(level.name)
+    for keyword, levels in by_keyword.items():
+        if len(levels) > 1:
+            report.errors.append(
+                f"[importance]: keyword {keyword!r} belongs to {len(levels)} levels "
+                f"({', '.join(levels)})"
+            )
+        if keyword in owners:
+            report.warnings.append(
+                f"[importance]: keyword {keyword!r} of level {levels[0]} is also a value keyword "
+                f"in {', '.join(sorted(owners[keyword]))}; an answer that names that value will "
+                "be read as stating the importance too"
+            )
 
 
 def _check_prompts(prompts_dir: Path, report: DomainReport) -> None:
@@ -276,12 +300,22 @@ def _check_catalog(path: Path, schema: Schema, report: DomainReport) -> None:
 def _check_session(schema: Schema, report: DomainReport) -> None:
     """A dialogue of a few turns with the default agent and no LLM, answered by the rule oracle
     at rho = 1 for a persona with every slot's first value: each answer must be understood and
-    must raise the probability of the true value."""
+    must raise the probability of the true value. In a schema with importance levels the persona
+    has the highest level on every slot, and an importance question must raise that level."""
+    from elicitor.questions import IMPORTANCE
     from elicitor.session import Session, understood
     from elicitor.simulator.oracle import OracleSimulator
 
     truth = {slot.name: slot.concrete_values[0] for slot in schema.slots}
-    persona = Persona(id="check", split="dev", style="direct", truth=truth)
+    top = schema.importance.level_names[-1] if schema.importance is not None else None
+    importance = dict.fromkeys(schema.slot_names, top) if top is not None else None
+    persona = Persona(id="check", split="dev", style="direct", truth=truth, importance=importance)
+
+    def on_truth(belief, question) -> tuple[float, str]:
+        if question.kind == IMPORTANCE:
+            return belief.importance_prob(question.slot, top), f"level {top!r}"
+        return belief.prob(question.slot, truth[question.slot]), repr(truth[question.slot])
+
     oracle = OracleSimulator(schema, rho=1.0)
     rng = random.Random(0)
     try:
@@ -291,9 +325,9 @@ def _check_session(schema: Schema, report: DomainReport) -> None:
             assert question is not None
             answer = oracle.respond(question, text, persona, rng)
             slot = schema.slot(question.slot)
-            before = session.belief.probs(slot.name)[slot.index(truth[slot.name])]
+            before, wanted = on_truth(session.belief, question)
             turn = session.observe(answer)
-            after = session.belief.probs(slot.name)[slot.index(truth[slot.name])]
+            after, _ = on_truth(session.belief, question)
             report.notes.append(f"turn {turn.index}: {text}  ->  {answer}")
             if not understood(turn.parsed):
                 report.errors.append(
@@ -302,7 +336,7 @@ def _check_session(schema: Schema, report: DomainReport) -> None:
                 )
             elif after <= before:
                 report.errors.append(
-                    f"turn {turn.index}: {answer!r} did not raise {truth[slot.name]!r} on slot "
+                    f"turn {turn.index}: {answer!r} did not raise {wanted} on slot "
                     f"{slot.name}; a keyword of another value probably matches it"
                 )
     except Exception as exc:  # any failure here is a problem with the domain worth showing

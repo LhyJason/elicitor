@@ -1,0 +1,32 @@
+# M14 suite: the weighted test domain (tests/data/phone, SPEC Q28-Q31) end to end without an LLM:
+# the rule oracle answers, the rule updater reads, and `evoi` runs beside the other selectors.
+# Runs in CI; a check of the code path, not an experiment.
+#   elicitor run experiments/m14_mock.toml
+
+name = "m14_mock"
+domain = "phone"
+data_dir = "../tests/data"
+split = "eval"
+seed = 14000
+replicates = 2
+budgets = [3, 5, 8]
+tau = 0.9
+selectors = ["fixed", "random", "max_entropy", "entropy_choice", "eig", "evoi"]
+updaters = ["rule"]
+
+[simulator]
+kind = "oracle"
+rho = { open = 0.8, choice = 0.85, yesno = 0.9, importance = 0.8 }
+volunteer = 0.25
+
+[selector.eig]
+rho = { open = 0.8, choice = 0.85, yesno = 0.9, importance = 0.8 }
+
+[selector.entropy_choice]
+rho = { open = 0.8, choice = 0.85, yesno = 0.9, importance = 0.8 }
+
+[selector.evoi]
+rho = { open = 0.8, choice = 0.85, yesno = 0.9, importance = 0.8 }
+
+[updater.rule]
+rho = { open = 0.8, choice = 0.85, yesno = 0.9, importance = 0.8 }

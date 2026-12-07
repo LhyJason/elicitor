@@ -15,7 +15,7 @@ from typing import Any
 from elicitor.belief import Belief
 from elicitor.llm import LLMClient, LLMParseError
 from elicitor.llm.roles import SCORE_MAX, update_scores, value_lines
-from elicitor.questions import Question
+from elicitor.questions import IMPORTANCE, Question
 from elicitor.schema import CATEGORICAL
 
 # Travel's `update.txt` reads this note, word for word. The generic prompt reads the same rule
@@ -45,6 +45,8 @@ class LLMUpdater:
     def update(
         self, belief: Belief, question: Question, text: str, answer: str
     ) -> tuple[Belief, dict[str, Any]]:
+        if question.kind == IMPORTANCE:
+            raise ValueError("the llm updater does not read importance questions yet (SPEC Q29)")
         slot = belief.schema.slot(question.slot)
         categorical = slot.kind == CATEGORICAL
         record: dict[str, Any] = {"slot": slot.name}
