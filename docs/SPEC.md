@@ -35,6 +35,7 @@ The code is written from this file. A changed decision is recorded here before t
 | Q24 | Prompts for any domain | per-role fallback to generic prompts in the package, worded from the schema | settled |
 | Q25 | Starting a domain | `new-domain` and `check-domain` commands; a domain's own catalog from a CSV | settled |
 | Q26 | Checking the generic prompts | travel's calibration answers read by its own and the generic `update` prompt in one job; frozen bar 0.96 / 0.94 / 0.82 | settled |
+| Q27 | Explaining `eig_mc` at K = 5 | a post-hoc, exploratory analysis of the run's own records (questions per turn, Monte Carlo against analytic EIG, replay); no new model call, no test | settled |
 
 **Also fixed:** Python 3.12. No paid LLM APIs: every role runs on Ollama (local or on a Slurm GPU
 node) or on a deterministic mock. English README with results. Sole author.
@@ -744,6 +745,79 @@ answer (common random numbers), which tightens the paired comparisons in §13.
 > Leniency has no hypothesis; it is reported as the score distribution by utility and the mean
 > score of the random anchors.
 
+> **Decision Q27 — why `eig_mc` beat `eig` at K = 5 (M13).** H2 (Q13) predicted that `eig_mc`
+> is not better than `eig` at K = 5. The full run found the opposite: `eig_mc` + llm put 0.027
+> more mass on the true values than `eig` + llm and its top item broke 0.90 fewer constraints,
+> both with Holm p < 0.001 (`results_summary/m5_full/`). Constraint violations are counted on
+> the two ordinal slots only (`budget`, `trip_length`, §12), so the leading guess is that
+> `eig_mc` asks them earlier or more often. Options: (A) leave the result unexplained; (B) a
+> post-hoc analysis of the run's own records, with no new model call; (C) a new experiment.
+> *Chosen* B. C only if the raw records of `m5_full` are lost; then only the two K = 5 arms are
+> run again, and the user decides that.
+>
+> *Status.* This analysis is post-hoc and exploratory. It was designed after the result was
+> known, it tests nothing, and it is kept apart from H1–H4 and J1–J6: none of its numbers enters
+> a Holm family of Q13, it reports means with 95 % bootstrap CIs over personas (replicates
+> averaged first, as in §13) and no p-values, and `docs/RESULTS.md` gives it a section of its own
+> marked exploratory. Its finding is a candidate explanation, to be tested by a frozen
+> hypothesis in a later run if it matters.
+>
+> *Inputs.* The run folder: its finished cells, `run_state.json` (the experiment file it ran
+> with) and `llm_cache.sqlite`; the domain's files under `data/<domain>/` (schema, personas,
+> catalog). Every LLM reply the analysis needs was made by the run and is read from the cache
+> by a cache-only client: the provider name and models of the run's `[llm]` table give the same
+> cache keys, and a key that is not in the cache is reported as an error, never sent to a
+> server. The beliefs are rebuilt from the prior with the recorded readings (the LLM updater's
+> scores through its likelihood; the rule updater run again on the recorded answer) and checked
+> against the beliefs the episodes store, to 1e-6. The run's version and fingerprint stay as
+> they are; nothing is written into the run's cells.
+>
+> *Outputs.* `elicitor analyze` gains one table, for any run:
+> - `questions.csv`: per arm, budget, turn, slot and question type, the number of episodes that
+>   asked that question type on that slot at that turn, the episodes of the arm and budget, and
+>   the share. Episodes that stopped early count in the denominator. `results.md` does not
+>   change, so the CSVs, figures and `results.md` a published run already has come out
+>   byte-identical and `questions.csv` is added.
+>
+> `elicitor explain-mc <run dir>` (default arms A = `sel=eig_mc,upd=llm,phr=tpl` and
+> B = `sel=eig,upd=llm,phr=tpl` at K = 5; `--arm-a`, `--arm-b`, `--budget` change them) writes to
+> `<run dir>/analysis/explain_mc/` by default. A path inside `results_summary/` or
+> `docs/figures/` follows the publishing rule of §13. One table per question of M13:
+> 1. *Which slots, when.* `slots.csv`: per arm and slot, the share of episodes that ask the slot
+>    at all, by turn t = 1..K (cumulative), the mean turn of its first question and the mean
+>    number of questions on it. `violations.csv`: per arm, final violations by how many of the
+>    ordinal slots the episode asked (0, 1, 2), with the number of episodes. Both cover every arm
+>    of the run at K.
+> 2. *Which question types.* `kinds.csv`: per arm, the share of open, choice and yes/no
+>    questions over all turns at K, and per turn.
+> 3. *Where the Monte Carlo estimate and the analytic EIG differ.* For every turn of arm A
+>    (`eig_mc` only) the shortlist is rebuilt on the rebuilt belief and each shortlisted
+>    question is scored again by the analytic EIG and by the Monte Carlo estimate of §7, the
+>    latter from the cache. `mc_scores.csv` lists every shortlisted question (persona,
+>    replicate, turn, shortlist rank, slot, type, values, analytic EIG, estimate, chosen); a
+>    turn whose recomputed choice differs from the recorded question is counted and reported.
+>    `mc_gap.csv`: per slot and type, the mean analytic EIG, the mean estimate, their difference
+>    and how often the question was shortlisted, ranked first by the analytic EIG and chosen.
+>    `swaps.csv`: for the turns where the estimate overturns the analytic order, the slot and
+>    type of the analytic first choice against those of the question asked. `reading.csv`: per
+>    arm (A and B), slot and type, over the turns that asked it, the mean analytic EIG of the
+>    question asked, the mean realized gain (entropy drop of the slot), the mean change in the
+>    slot's mass on the true value and the share of turns that leave the slot's MAP on the true
+>    value. If the estimate is closer to the realized gain than the analytic EIG is, the imagined
+>    answers anticipate the LLM updater better than the noise model; a slot whose realized gain
+>    stands apart from the others in both arms points at the updater reading it particularly
+>    well or badly.
+> 4. *Replay.* `replay.csv`: the question sequences of A and B, per persona and replicate, are
+>    asked again without the selectors. (i) Under the analytic model: the oracle simulator
+>    answers with the ρ of A's `[selector.eig_mc]` table and the rule updater reads with the same
+>    ρ, so each update is exact Bayes under the answer model; random numbers are common to the
+>    two sequences as in §11, with the run's seeds. (ii) With the recorded answers read by the
+>    rule updater with its own ρ (`[updater.rule]`), so the answers stay and the LLM reader
+>    goes. For each, persona means of final mass on truth, violations and regret for A's and B's
+>    sequence and the paired difference A − B with a 95 % bootstrap CI. If the gain survives
+>    (i), it comes from the questions themselves; if it survives only with the LLM updater, it
+>    comes from how `eig_mc`'s questions and that updater work together.
+
 > **Decision Q14 — models per role.** *Chosen:* agent roles (updater, phrasing) on qwen3:32b;
 > simulator and judge on llama3.3:70b, a different family, to limit self-preference. Both run on
 > cluster GPUs (A40, 48 GB). Development uses the mock backend and a 4B-class model locally
@@ -918,7 +992,7 @@ results_summary/ committed tables
 > regenerates the frozen persona and catalog files from the schema and a seed (`--check` only
 > compares). No Hydra. M5 adds `make-backstories` (§4) and `calibrate` (§7); M7 adds `judge` and
 > `judge-report` (Q10); M11 adds `new-domain` and `check-domain` (Q25); M12 adds `calibrate
-> --generic` (Q26).
+> --generic` (Q26); M13 adds `explain-mc` (Q27).
 
 > **Decision Q17 — packaging and tooling.** *Chosen* pyproject + setuptools, plain venv/pip,
 > ruff (lint + format), pytest, GitHub Actions running tests and the mock suite on every push.
@@ -947,6 +1021,7 @@ results_summary/ committed tables
 | M10 | README first screen and repository hygiene (Q23): PyPI and CI badges, a real `elicitor demo` transcript, the full H1–H4 and J1–J6 results moved to `docs/RESULTS.md`, `CHANGELOG.md` with 0.1.0 and an empty `Unreleased` section, `CITATION.cff`; no change to `data/`, `src/`, `results_summary/` or the version | every link in `README.md` and `docs/RESULTS.md` resolves and is absolute; the numbers in `docs/RESULTS.md` are byte-identical to the README section they replace; `twine check --strict` passes on the sdist and the wheel; ruff, pytest and CI pass |
 | M11 | custom domains (Q24, Q25): generic prompts with per-role fallback and `[wording]`, prompts read on first use, the fingerprint over the packaged prompts a run reads, `new-domain`, `check-domain`, `load_catalog_csv`, `catalog = "provided"`, `docs/DOMAINS.md`; no change to `data/travel/`, the travel prompts, `run_episode` or the dependencies; the version stays 0.1.0 | unit tests pass, and so does a mock end-to-end test (`run`, `analyze`, `demo`) on a domain that has only a `schema.toml`; on travel the `episodes.jsonl` and `summary.csv` of the five CI runs, the scripted demo and the fingerprints are byte-identical to before the change, and under 0.0.1 `m5_full` still gives `1d7d03d877b0093a`; the wheel holds the generic prompts; every CI command passes |
 | M12 | checking the generic prompts on travel (Q26): `calibrate --generic` (reader `llm_generic`, paired difference, prompt hashes), calibration asks first and reads second, the mock check in CI, a local sanity run on a small model (not acceptance), `cluster/m12_generic.sbatch` on one GPU; an exploratory reading by Qwen4-35B-A3B on the same answers (`cluster/m12_qwen4.sbatch`, no threshold); no change to `data/travel/`, the travel prompts, `run_episode`, the fingerprint or the dependencies; the version stays 0.1.0 | the cluster job with qwen3:32b gives `llm_generic` a $\hat\rho$ of at least 0.96 / 0.94 / 0.82 (open / choice / yes/no) with parse failures below 1 % (the bar of Q26), every attempt reported; unit tests and every CI command pass; without `--generic` calibration writes the same `calibration.json` and `answers.jsonl` as before; travel's fingerprints are unchanged (under 0.0.1 `m5_full` still gives `1d7d03d877b0093a`). **Local sanity run 12-06** (qwen3:4b answers and reads, `experiments/m12_ollama.toml`, 2,419 s; decides nothing): ρ̂ with travel's prompt 0.886 / 0.767 / 0.741, with the generic one 0.808 / 0.742 / 0.657, paired difference −0.078 [−0.127, −0.032] / −0.026 [−0.063, +0.015] / −0.083 [−0.139, −0.037]; 0 parse failures in 1,064 requests; leak rate 34.6 % (the small simulator). The loss comes from the generic prompt giving the top score to two or more concrete values (37 of 540 readings against 20) and to a concrete value when the persona has no preference (57 of 120 against 38). **Revision 1** (12-06, looking at the dev personas only, before any cluster attempt): the generic `update.txt` said "fits a person whose true preference is that value" where travel's says "a traveller whose"; it now says "fits this $user_noun if their true preference is that value" (the noun of the rest of the prompt, without an article that could disagree with it; SHA-256 `ef984d74eb25…`, before `bfa7d866f93e…`). Local retest on the same answers (864 s): generic 0.827 / 0.757 / 0.667, paired difference −0.060 [−0.100, −0.024] / −0.010 [−0.030, +0.016] / −0.074 [−0.167, +0.023]; 0 parse failures in 532 requests; the multiple top scores remain (45 of 540, 57 of 120). No further change on the small model: the cluster job measures this version. **Cluster attempt 1** (12-06, code `e0d8683`, `cluster/m12_generic.sbatch` on one A40: llama3.3 70B answers, qwen3:32b reads, 3,310 s): 540 answers from the 12 dev personas, leak rate 10.0 %; ρ̂ with travel's prompt 0.994 [0.982, 1.000] / 0.970 [0.948, 0.989] / 0.838 [0.732, 0.935], with the generic one 0.994 [0.982, 1.000] / 0.950 [0.917, 0.979] / 0.875 [0.796, 0.949]; paired difference +0.000 [+0.000, +0.000] / −0.020 [−0.046, +0.006] / +0.037 [−0.009, +0.083]; 0 parse failures in the generic reader's 522 requests. The bar is met (unrounded 0.9940 ≥ 0.96, 0.9499 ≥ 0.94, 0.8750 ≥ 0.82). **Qwen4 attempt 1** (12-06, after it): stopped in its preflight by a fault of the job script (the model list was piped into a Python program that was itself read from standard input, so it read nothing); no measurement. **Qwen4 attempt 2** (12-06, code `9acec70`): the preflight passed (digest `2590105c1e3f…`, the think probe answered in 7 tokens without thinking), but the model read about 2 prompt tokens and wrote about 1.4 tokens per second, 4 to 7 minutes a request, far past the job's time; cancelled after a few requests, no measurement. Ollama put every layer on the GPU but kept a 13 GB per-layer token embedding table in CPU memory, read lazily through mmap from the shared scratch file system, and its llama-server ran 32 threads on the job's 8 cores. The job now copies the model to the node's own disk and sets `LLAMA_ARG_THREADS` to the job's cores. **Qwen4 attempt 3** (12-06, code `7f02c53`, one A40, 712 s, exploratory, no threshold): the same 540 answers (no simulator request); qwen4:35b-a3b with travel's prompt 1.000 / 0.970 / 0.944, against qwen3:32b's 0.994 / 0.970 / 0.838, difference +0.006 [+0.000, +0.018] / +0.000 [−0.023, +0.020] / +0.106 [+0.028, +0.199]; with the generic prompt 1.000 / 0.963 / 0.926, against 0.994 / 0.950 / 0.875, difference +0.006 [+0.000, +0.018] / +0.013 [−0.010, +0.036] / +0.051 [−0.009, +0.116]; with Qwen4 the generic prompt is 0.000 / −0.006 [−0.020, +0.000] / −0.018 [−0.060, +0.018] from travel's. 0 parse failures in 1,044 requests; 1.47 requests per second (qwen3:32b about 0.8 in the acceptance job), 10.8 s against 20.5 s and 74 against 65 completion tokens per request, both with 4 parallel slots. The commit ids in this row are those of the branch as the cluster ran it; M10 and M11 merged meanwhile and the branch was rebased onto `main` before its own merge, so `main` holds the same changes under other ids, with the same commit titles. **Done 12-06.** |
+| M13 | explaining `eig_mc` at K = 5 (Q27, post-hoc and exploratory, apart from H1–H4): `questions.csv` in `analyze` for any run; `explain-mc` with a cache-only LLM client, rebuilt beliefs, `slots.csv`, `violations.csv`, `kinds.csv`, `mc_scores.csv`, `mc_gap.csv`, `swaps.csv`, `reading.csv`, `replay.csv`; tests on mock runs; an exploratory section in `docs/RESULTS.md`; a fallback job that runs only the two K = 5 arms again (`experiments/m13_rerun.toml`, `cluster/m13_rerun.sbatch`), submitted only if the records of `m5_full` are lost and the user decides so; no change to `data/travel/`, the travel prompts, `run_episode`, the fingerprint, the files already in `results_summary/`, the dependencies or the version (0.1.0); the tables of `m5_full` published in `results_summary/m5_full/explain_mc/` | each of the four questions of Q27 has a table or a number from the records of `m5_full`; `analyze --publish` on `m5_full` writes its CSVs, figures and `results.md` byte-identical and adds only `questions.csv`; on travel the fingerprints are unchanged (under 0.0.1 `m5_full` still gives `1d7d03d877b0093a`); ruff, pytest and every CI command pass. **Analysis 12-06** (the records of `m5_full` copied back from the cluster, 60 of 60 cells, fingerprint `1d7d03d877b0093a`; on the laptop, no LLM): `explain-mc` scored the 1,200 turns of `eig_mc` again from the cache, 0 recomputed choices differ from the recorded question, 0 replies missing. `eig` asks setting, lodging, activity, climate, pace in all 240 episodes and never an ordinal slot; `eig_mc` asks budget at turn 4 and trip length at turn 5 in all 240 and never setting, food or transport, with one sequence per replicate whatever the persona; violations 1.24 against 0.34. Both ask only open questions. The analytic EIG ranks setting first at all 1,200 turns and the estimate overturns it at all of them; the estimate is highest for budget (1.26 bits) and trip length (1.24) and lowest for setting (0.67), close to what the questions removed (budget 1.24, trip length 1.22, setting 1.05, others 0.97 to 1.16), while the analytic EIG gives 2.24 or 1.92 by the number of values. Replay, `eig_mc` − `eig`: recorded +0.027 [+0.019, +0.035] mass and −0.90 violations; recorded answers read by the keyword updater +0.019 [+0.012, +0.026] and −0.89; answers drawn from the noise model −0.006 [−0.008, −0.004] and −0.92. `analyze --publish` on `m5_full`: the 6 CSVs and `results.md` byte-identical, `questions.csv` added. The 9 figures drawn on the laptop differ in bytes from the committed ones, which were drawn on the cluster, and the code before M13 (`f6c73e7`) draws the same bytes as the new code on the laptop; the committed figures were kept. A fault found on the real run and fixed before the numbers above: `reading.csv` gave arm B the estimates of arm A's turns at the same persona, replicate and turn. The tables were published with `explain-mc results/m5_full --out results_summary/m5_full/explain_mc`, which passed the publishing checks of §13; its 9 files are byte-identical to those written to the run folder. **Done 12-06.** |
 
 ## 18. Results and release
 
