@@ -40,6 +40,10 @@ The code is written from this file. A changed decision is recorded here before t
 | Q29 | Asking for importance and reading it | a fourth question type `importance`; the answer model of Q7 A on the level; level keywords for the rule updater | settled |
 | Q30 | Ranking and metrics with weights | rank by expected weight times expected match; normalized weighted utility and regret; `importance_mass`; violations as before | settled |
 | Q31 | Selector `evoi` | exact one-step expected value of information on the top item's score; ties to the larger EIG | settled |
+| Q32 | Reading importance with an LLM | a separate agent role `update_importance`; called on importance questions and, after the value reading, on value answers in a weighted schema; `update.txt` unchanged | settled |
+| Q33 | The LLM simulator and phraser with importance | the level's label in the persona's profile, importance wording through the existing placeholders; no prompt file changes; mock with ρ 0.8 and volunteering 0.25 | settled |
+| Q34 | `eig_mc` with importance | importance questions on the shortlist; imagined answers over value and level; gain over both entropies of the slot | settled |
+| Q35 | Calibrating the reading of importance | `calibrate` adds the `importance` type and the reading of levels volunteered in value answers; no bar in M15, frozen in M16 | settled |
 
 **Also fixed:** Python 3.12. No paid LLM APIs: every role runs on Ollama (local or on a Slurm GPU
 node) or on a deterministic mock. English README with results. Sole author.
@@ -711,7 +715,7 @@ user a weight per slot that the agent has to learn. The four decisions are toget
 > `entropy_choice` asks the importance question when a level has the largest entropy.
 > `eig_open` stays open questions only. Without the table each of them does what it did.
 >
-> *Left for M15.* The LLM updater, the LLM simulator and the LLM phraser refuse an importance
+> *Left for M15* (done there, Q32–Q35). The LLM updater, the LLM simulator and the LLM phraser refuse an importance
 > question with an error naming this; `eig_mc` runs on a schema with the table but considers
 > value questions only. The selectors do not model `volunteer`, so with it above 0 they
 > undervalue value questions; calibration of importance reading is M15 as well.
@@ -763,6 +767,116 @@ user a weight per slot that the agent has to learn. The four decisions are toget
 > feature is off; no existing experiment file names it. (5) It needs the catalog: the runner
 > passes its recommender, and a `Session` without a catalog refuses `evoi`. (6) Parameter: `rho`,
 > as for `eig`.
+
+**Importance weights with an LLM (0.2, Q32–Q35).** M14 left every LLM role out of the
+importance path. M15 brings it in and measures how well a model reads importance.
+
+> **Decision Q32 — reading importance with an LLM (M15).** The sketch of the weights had the
+> `update` role return a second set of scores, one per level, beside the value scores.
+> A: one call, `update` extended. B: a separate agent role `update_importance` with its own
+> prompt, `update_importance.txt`, that scores every level of the asked slot from 0 to 10 with
+> the scale and the likelihood of Q6 B. *Chosen B*, a departure from the sketch: `update.txt` and
+> the `update` output model stay byte-identical, so the reading measured in M12 (Q26) is the
+> reading a weighted domain gets for its values, the fingerprint of every run that reads the
+> generic `update.txt` is unchanged, and the two readings are calibrated apart (Q35). The price
+> is one more agent call per value answer, in a weighted schema only.
+>
+> *When it runs.* On an `importance` question the LLM updater calls `update_importance` only.
+> On a value question in a schema with the table it reads the value as before and then calls
+> `update_importance` on the same answer, so a value answer that also says how much the slot
+> matters moves the level belief; the prompt asks for every level at 5 when the answer says
+> nothing about it, and equal scores give a flat likelihood, so the level belief is then
+> unchanged. An answer that says the user does not mind is to be scored toward the lowest level,
+> as the rule oracle answers for a slot without a preference (Q29). Only the asked slot is
+> updated, as in Q29. Without the table nothing of this runs
+> and the updater does what it did. A parse failure of the second call leaves the level belief
+> unchanged and is recorded; the value reading stands.
+>
+> *Records.* The record of an LLM reading gains `importance_scores` (level → score) and
+> `importance_evidence`, or `importance_failed`; on an importance question these are its only
+> reading, beside `slot`. The value keys `scores` and `evidence` keep their meaning, so the
+> analyses of M13 read records as before.
+>
+> *Option.* The LLM updater takes `volunteered` (default true): false skips the second call on
+> value questions, so levels are read from importance questions only. This is the planned fallback
+> if levels read from value answers turn out unreliable; M16 decides it
+> with the numbers of Q35.
+>
+> *Fingerprint.* A run whose schema has the table and that reads with the LLM updater or uses
+> `eig_mc` also reads `update_importance.txt`; `prompt_files_read` lists it then, and only then,
+> so the fingerprint of every run on a schema without the table is unchanged. A domain may ship
+> its own `update_importance.txt` like any other role prompt (Q24).
+
+> **Decision Q33 — the LLM simulator and phraser with importance (M15).**
+> *Simulator.* In a schema with the table every line of the persona's profile on a slot with a
+> level ends with "(how much it matters: ⟨label⟩)", the level's label; a slot whose value is
+> `no_preference` has no level and its line is as before. On an importance question the topic
+> line of the prompt becomes "how much ⟨topic⟩ matters to you" (the slot's `topic`, Q28). The
+> profile already says how much each slot matters, so an answer to a value question may
+> volunteer it, as a real user may; how often that happens is measured, not set (Q35).
+> *Phraser.* For an importance question the phrase prompt sees "how much ⟨topic⟩ matters to the
+> ⟨user⟩" as what the question asks about, and the rule "- Ask how much it matters to them, not
+> which option they want." in place of a value type's rule.
+>
+> All of this is done in code, through the placeholders the generic `simulate.txt`,
+> `phrase.txt` and `imagine.txt` already have: **no prompt file changes**, so for a schema
+> without the table every rendered prompt, cache key and fingerprint is what it was (the
+> sketch allowed changing the generic prompts; it was not needed). Travel's prompts are never
+> read by a weighted schema in any case.
+>
+> *Mock.* The mock simulator answers an importance question like the oracle (ρ = 0.8, the
+> lowest level on a slot without a preference) and, in a weighted schema, ends an answer to a
+> value question on a slot with a level with the oracle's sentence about the level with
+> probability 0.25; that number is drawn only in a weighted schema, so the mock's answers on
+> travel are unchanged. The mock `update_importance` scores levels with the rule updater's level
+> keywords (9 named, 1 ruled out, 2 for the rest, 5 each when none is found). The mock `imagine`
+> does the same with the value and level it is given.
+
+> **Decision Q34 — `eig_mc` with importance (M15).** In a schema with the table the shortlist is
+> taken over every question type, importance questions included (in a schema without it this
+> is the value types, as before). An imagined user now has a value *and* a level:
+>
+> - a value question is imagined for every value $v$ and level $\ell$ with mass, weighted by
+>   $b_s(v)\,c_s(\ell)$; a `no_preference` value has no level and is imagined once with weight
+>   $b_s(v)$. The gain of one imagined answer is the drop in $H(b_s)$ plus the drop in $H(c_s)$,
+>   since the reader (Q32) may find the level in it; under the factorized belief that is the
+>   drop in the slot's joint entropy;
+> - an importance question is imagined for every level $\ell$ with mass, weighted by
+>   $c_s(\ell)$, and gains the drop in $H(c_s)$.
+>
+> The imagine prompt gets the level the way the simulator does (Q33): "⟨label⟩ (how much it
+> matters: ⟨level⟩)" for a value question, and the topic "how much ⟨topic⟩ matters to you" with
+> the level as the preference for an importance question. The seed of an imagined answer is
+> derived from (replicate seed, question, value, $j$) as before, and the level is added to it
+> only in a weighted schema, so `eig_mc` on travel calls the LLM exactly as before. This costs
+> up to (number of levels) times as many imagined answers on a weighted schema; they are cached
+> across turns and personas as before.
+
+> **Decision Q35 — calibrating the reading of importance (M15).** `calibrate` on a
+> schema with the table adds, per dev persona, the importance question of every slot after that
+> slot's value questions (no random number is drawn for them, so the value questions are those
+> of before), and reports two things per reader. (A slot with two concrete values has one choice
+> question, not the two the M5 rule draws; before M15 such a slot stopped `calibrate`, and no
+> slot of travel has two.)
+>
+> - **`importance`**, a fourth row of the ρ table: the reading of the answer to an importance
+>   question, correct when the true level alone has the largest likelihood (ties shared), turned
+>   into $\hat\rho$ with $m$ = the number of levels and a bootstrap CI over personas, exactly as
+>   for the value types. The true level of a slot without a preference is the lowest (Q29).
+> - **`volunteered`**: on the answers to value questions on slots where the persona has a level,
+>   the share whose level likelihood is not flat (`read_rate`, the reader found a level) and,
+>   among those, the accuracy turned into $\hat\rho$ as above (`rho`, with its CI). The answers
+>   on slots without a level give `read_rate_no_level`, how often a level is read where the
+>   persona has none; an answer that says the user does not mind is meant to read as the lowest
+>   level (Q32), so this rate is expected to be high and is reported, not scored. A reader that
+>   finds no level anywhere has `rho` null.
+>
+> Without the table `calibration.json` and `answers.jsonl` are written as before. M15 sets no
+> bar: it is the first measurement. The numbers are measured on the dev personas of the weighted
+> development domain (`tests/data/phone`, 12 personas) with the models of the experiments
+> (agent qwen3:32b, simulator llama3.3 70B), and M16 freezes from them the `importance` entry of
+> the ρ tables and whether levels are read from value answers at all (`volunteered`, Q32). The
+> agent's model is a value of the experiment file, since M16 may replace it (Qwen4-35B-A3B, M12).
 
 ## 13. Experiments
 
@@ -1157,6 +1271,7 @@ results_summary/ committed tables
 | M12 | checking the generic prompts on travel (Q26): `calibrate --generic` (reader `llm_generic`, paired difference, prompt hashes), calibration asks first and reads second, the mock check in CI, a local sanity run on a small model (not acceptance), `cluster/m12_generic.sbatch` on one GPU; an exploratory reading by Qwen4-35B-A3B on the same answers (`cluster/m12_qwen4.sbatch`, no threshold); no change to `data/travel/`, the travel prompts, `run_episode`, the fingerprint or the dependencies; the version stays 0.1.0 | the cluster job with qwen3:32b gives `llm_generic` a $\hat\rho$ of at least 0.96 / 0.94 / 0.82 (open / choice / yes/no) with parse failures below 1 % (the bar of Q26), every attempt reported; unit tests and every CI command pass; without `--generic` calibration writes the same `calibration.json` and `answers.jsonl` as before; travel's fingerprints are unchanged (under 0.0.1 `m5_full` still gives `1d7d03d877b0093a`). **Local sanity run 12-06** (qwen3:4b answers and reads, `experiments/m12_ollama.toml`, 2,419 s; decides nothing): ρ̂ with travel's prompt 0.886 / 0.767 / 0.741, with the generic one 0.808 / 0.742 / 0.657, paired difference −0.078 [−0.127, −0.032] / −0.026 [−0.063, +0.015] / −0.083 [−0.139, −0.037]; 0 parse failures in 1,064 requests; leak rate 34.6 % (the small simulator). The loss comes from the generic prompt giving the top score to two or more concrete values (37 of 540 readings against 20) and to a concrete value when the persona has no preference (57 of 120 against 38). **Revision 1** (12-06, looking at the dev personas only, before any cluster attempt): the generic `update.txt` said "fits a person whose true preference is that value" where travel's says "a traveller whose"; it now says "fits this $user_noun if their true preference is that value" (the noun of the rest of the prompt, without an article that could disagree with it; SHA-256 `ef984d74eb25…`, before `bfa7d866f93e…`). Local retest on the same answers (864 s): generic 0.827 / 0.757 / 0.667, paired difference −0.060 [−0.100, −0.024] / −0.010 [−0.030, +0.016] / −0.074 [−0.167, +0.023]; 0 parse failures in 532 requests; the multiple top scores remain (45 of 540, 57 of 120). No further change on the small model: the cluster job measures this version. **Cluster attempt 1** (12-06, code `e0d8683`, `cluster/m12_generic.sbatch` on one A40: llama3.3 70B answers, qwen3:32b reads, 3,310 s): 540 answers from the 12 dev personas, leak rate 10.0 %; ρ̂ with travel's prompt 0.994 [0.982, 1.000] / 0.970 [0.948, 0.989] / 0.838 [0.732, 0.935], with the generic one 0.994 [0.982, 1.000] / 0.950 [0.917, 0.979] / 0.875 [0.796, 0.949]; paired difference +0.000 [+0.000, +0.000] / −0.020 [−0.046, +0.006] / +0.037 [−0.009, +0.083]; 0 parse failures in the generic reader's 522 requests. The bar is met (unrounded 0.9940 ≥ 0.96, 0.9499 ≥ 0.94, 0.8750 ≥ 0.82). **Qwen4 attempt 1** (12-06, after it): stopped in its preflight by a fault of the job script (the model list was piped into a Python program that was itself read from standard input, so it read nothing); no measurement. **Qwen4 attempt 2** (12-06, code `9acec70`): the preflight passed (digest `2590105c1e3f…`, the think probe answered in 7 tokens without thinking), but the model read about 2 prompt tokens and wrote about 1.4 tokens per second, 4 to 7 minutes a request, far past the job's time; cancelled after a few requests, no measurement. Ollama put every layer on the GPU but kept a 13 GB per-layer token embedding table in CPU memory, read lazily through mmap from the shared scratch file system, and its llama-server ran 32 threads on the job's 8 cores. The job now copies the model to the node's own disk and sets `LLAMA_ARG_THREADS` to the job's cores. **Qwen4 attempt 3** (12-06, code `7f02c53`, one A40, 712 s, exploratory, no threshold): the same 540 answers (no simulator request); qwen4:35b-a3b with travel's prompt 1.000 / 0.970 / 0.944, against qwen3:32b's 0.994 / 0.970 / 0.838, difference +0.006 [+0.000, +0.018] / +0.000 [−0.023, +0.020] / +0.106 [+0.028, +0.199]; with the generic prompt 1.000 / 0.963 / 0.926, against 0.994 / 0.950 / 0.875, difference +0.006 [+0.000, +0.018] / +0.013 [−0.010, +0.036] / +0.051 [−0.009, +0.116]; with Qwen4 the generic prompt is 0.000 / −0.006 [−0.020, +0.000] / −0.018 [−0.060, +0.018] from travel's. 0 parse failures in 1,044 requests; 1.47 requests per second (qwen3:32b about 0.8 in the acceptance job), 10.8 s against 20.5 s and 74 against 65 completion tokens per request, both with 4 parallel slots. The commit ids in this row are those of the branch as the cluster ran it; M10 and M11 merged meanwhile and the branch was rebased onto `main` before its own merge, so `main` holds the same changes under other ids, with the same commit titles. **Done 12-06.** |
 | M13 | explaining `eig_mc` at K = 5 (Q27, post-hoc and exploratory, apart from H1–H4): `questions.csv` in `analyze` for any run; `explain-mc` with a cache-only LLM client, rebuilt beliefs, `slots.csv`, `violations.csv`, `kinds.csv`, `mc_scores.csv`, `mc_gap.csv`, `swaps.csv`, `reading.csv`, `replay.csv`; tests on mock runs; an exploratory section in `docs/RESULTS.md`; a fallback job that runs only the two K = 5 arms again (`experiments/m13_rerun.toml`, `cluster/m13_rerun.sbatch`), submitted only if the records of `m5_full` are lost and the user decides so; no change to `data/travel/`, the travel prompts, `run_episode`, the fingerprint, the files already in `results_summary/`, the dependencies or the version (0.1.0); the tables of `m5_full` published in `results_summary/m5_full/explain_mc/` | each of the four questions of Q27 has a table or a number from the records of `m5_full`; `analyze --publish` on `m5_full` writes its CSVs, figures and `results.md` byte-identical and adds only `questions.csv`; on travel the fingerprints are unchanged (under 0.0.1 `m5_full` still gives `1d7d03d877b0093a`); ruff, pytest and every CI command pass. **Analysis 12-06** (the records of `m5_full` copied back from the cluster, 60 of 60 cells, fingerprint `1d7d03d877b0093a`; on the laptop, no LLM): `explain-mc` scored the 1,200 turns of `eig_mc` again from the cache, 0 recomputed choices differ from the recorded question, 0 replies missing. `eig` asks setting, lodging, activity, climate, pace in all 240 episodes and never an ordinal slot; `eig_mc` asks budget at turn 4 and trip length at turn 5 in all 240 and never setting, food or transport, with one sequence per replicate whatever the persona; violations 1.24 against 0.34. Both ask only open questions. The analytic EIG ranks setting first at all 1,200 turns and the estimate overturns it at all of them; the estimate is highest for budget (1.26 bits) and trip length (1.24) and lowest for setting (0.67), close to what the questions removed (budget 1.24, trip length 1.22, setting 1.05, others 0.97 to 1.16), while the analytic EIG gives 2.24 or 1.92 by the number of values. Replay, `eig_mc` − `eig`: recorded +0.027 [+0.019, +0.035] mass and −0.90 violations; recorded answers read by the keyword updater +0.019 [+0.012, +0.026] and −0.89; answers drawn from the noise model −0.006 [−0.008, −0.004] and −0.92. `analyze --publish` on `m5_full`: the 6 CSVs and `results.md` byte-identical, `questions.csv` added. The 9 figures drawn on the laptop differ in bytes from the committed ones, which were drawn on the cluster, and the code before M13 (`f6c73e7`) draws the same bytes as the new code on the laptop; the committed figures were kept. A fault found on the real run and fixed before the numbers above: `reading.csv` gave arm B the estimates of arm A's turns at the same persona, replicate and turn. The tables were published with `explain-mc results/m5_full --out results_summary/m5_full/explain_mc`, which passed the publishing checks of §13; its 9 files are byte-identical to those written to the run folder. **Done 12-06.** |
 | M14 | importance weights, the core without an LLM (Q28–Q31): the `[importance]` table, `importance_prior` and `topic`; personas with a level per slot from `make-data`; the belief with a second distribution per slot; the `importance` question type, its answer model, template wording, rule oracle (`volunteer`) and rule updater; ranking by expected weight times expected match; normalized weighted utility and regret, `importance_mass`; `eig`, `fixed`, `random`, `max_entropy` and `entropy_choice` over both kinds of variable; the selector `evoi`; `run_episode`, `Session`, `check-domain` and `summary.csv` carrying it; a small weighted test domain (`tests/data/phone`, `experiments/m14_mock.toml`); the LLM updater, simulator and phraser refuse importance questions until M15; no change to `data/travel/`, the travel prompts, the files in `results_summary/`, the judge study, the dependencies or the version (0.1.0) | the weighted test domain runs end to end with the rule updater and the rule oracle, in the tests and as `elicitor run experiments/m14_mock.toml` in CI; a test shows `evoi` and `eig` choosing different questions at the prior of that domain, `eig` the slot with the most values and `evoi` a slot with a larger expected weight; on travel the `episodes.jsonl` and `summary.csv` of the five CI runs and the scripted demo are byte-identical to before the change, the fingerprints are unchanged (under 0.0.1 `m5_full` still gives `1d7d03d877b0093a`), and a `Session` fed the oracle's answers still matches `run_episode` turn by turn, on travel and on the weighted domain; ruff, pytest and every CI command pass. **Implemented 12-06** (branch `m14-importance-core`, from `292a4bf`; on the laptop, no LLM): 307 tests pass (254 before, 53 in `tests/test_m14.py`); the `episodes.jsonl` and `summary.csv` of `m1_no_llm`, `m2_mock`, `m3_eig`, `m3_mock` and `m5_mock`, their fingerprints and the scripted demo are byte-identical to the same runs at `292a4bf`; every command of `ci.yml` passes in a copy of the tree except the wheel step, which was not run on the laptop (building the wheel needs setuptools from the network) and is left to CI on the pull request. On `m14_mock` (24 eval personas, 2 replicates, oracle at ρ 0.8 to 0.9, a check of the code path and not an experiment) `eig` opens with the colour in all 48 episodes and `evoi` with the use, and regret at K = 8 is 0.102 against 0.046. **Done 12-06.** |
+| M15 | importance weights, the LLM path and its calibration (Q32–Q35): the role `update_importance` with a generic prompt and a mock, read on importance questions and after the value on value answers (`volunteered`); the LLM simulator with the level in the profile and the importance topic; the LLM phraser for importance questions; `eig_mc` with importance questions on its shortlist and imagined answers over value and level; the M14 refusals removed; `calibrate` with the `importance` type and the `volunteered` reading; a mock run of the weighted domain with every LLM role in CI (`experiments/m15_mock.toml`); the cluster job `cluster/m15_importance.sbatch` on one GPU (`experiments/m15_phone.toml`) and a local sanity file (`experiments/m15_ollama.toml`); also the demo showing the level beliefs, a commented `[importance]` example in `new-domain`'s template, and `importance_mass` in `analyze`'s tables when the run has it; no change to `data/travel/`, any prompt file of travel or of the package other than the new `update_importance.txt`, the files in `results_summary/`, the judge study, the dependencies or the version (0.1.0) | the mock run of the weighted domain with the LLM updater, simulator, phraser and `eig_mc` passes in CI; the importance reading accuracy (`importance` and `volunteered`) is measured on the dev personas of `tests/data/phone` by the cluster job (qwen3:32b reads, llama3.3 70B answers) and written here; on travel the `episodes.jsonl` and `summary.csv` of the five CI runs and the scripted demo are byte-identical to before the change, the fingerprints are unchanged (under 0.0.1 `m5_full` still gives `1d7d03d877b0093a`), and `calibrate` writes the same files as before on a schema without the table; ruff, pytest and every CI command pass **Implemented 12-07** (branch `m15-importance-llm`, from M14's `643752f`; on the laptop): ruff passes; 329 tests pass (23 in `tests/test_m15.py`; M14's test of the refusals removed); the `episodes.jsonl` and `summary.csv` of `m1_no_llm`, `m2_mock`, `m3_eig`, `m3_mock` and `m5_mock` and the scripted demo are byte-identical to the same runs at `643752f`, and the fingerprint test (with `m5_full` under 0.0.1) passes; every command of `ci.yml` passes in the worktree except the wheel step (no setuptools offline), left to CI. **Local sanity run 12-07** (`experiments/m15_ollama.toml`: qwen3:4b answers and reads, 348 answers of the 12 dev personas; decides nothing): ρ̂ of the LLM reader 0.901 / 0.871 / 0.825 for the value types and 0.421 [0.212, 0.617] for `importance`; the rule reader 0.292 on `importance`. Most importance errors come from the small simulator (a persona whose profile says "a must" answering "I don't mind"). Levels read from value answers: the LLM reader found one in 93.0 % of the 257 answers on slots with a level and was right at ρ̂ 0.203 [0.004, 0.406] (the rule reader: 19.8 %, ρ̂ 0.691); it scores a stated preference as a level, mostly with that preference as its evidence. 0 parse failures in 629 reading requests. **Revision 1** (12-07, dev personas only, before any cluster attempt): `update_importance.txt` adds "naming the option they want says nothing about how much it matters" (SHA-256 `65b1ab062544…`, before `ee7d76eb17ca…`); re-read from the same answers: `importance` 0.396 [0.200, 0.571], volunteered read in 87.6 %, ρ̂ 0.250 [0.132, 0.377]. On one answer the small model ran into a repetition loop, which Ollama reports as HTTP 500 and the client then treats as a transport error that stops the run; that answer is counted as unread in these numbers. Answers on slots without a level ("I don't mind") are read as the lowest level in all 31, as the prompt asks (Q32). The cluster job measures Revision 1. |
 
 ## 18. Results and release
 
