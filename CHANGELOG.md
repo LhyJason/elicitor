@@ -32,6 +32,13 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 - **Selector `evoi`**: asks the question whose answer is expected to raise the top item's score
   most (expected value of information), computed exactly under the answer model. It needs a
   catalog and works on any schema.
+- **A laptop domain** (`data/laptop/`, SPEC decision Q36): 14 slots with 2 to 8 values each,
+  priors that are not uniform and importance levels whose prior differs by slot, built so that
+  the order of the questions can matter. It has no prompts of its own and ships in the wheel.
+  Its priors and weights are made up, not measured on real shoppers.
+- **Personas follow a slot's prior.** `make-data` now draws a slot's values in proportion to its
+  `prior` when the schema sets one. Slots with a uniform prior are drawn exactly as before, so
+  travel's personas and every existing persona file are unchanged.
 - **`elicitor explain-mc`** (SPEC, decision Q27): a post-hoc, exploratory look at why `eig_mc`
   did better than `eig`, from a run's own records and reply cache, with no new model call.
 
@@ -47,9 +54,16 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
   truth. See [Why `eig_mc` did better](https://github.com/LhyJason/elicitor/blob/main/docs/RESULTS.md#why-eig_mc-did-better-exploratory);
   the tables are in `results_summary/m5_full/explain_mc/`.
 
+### Changed
+
+- The version in the code is 0.2.0 (SPEC M16: it is set before the laptop
+  experiment so that the released code can resume and check that run). The version is part of a
+  run's fingerprint, so a run folder written by 0.1.0 is not resumed by this version.
+
 ### Unchanged
 
-- The travel domain's data, prompts, outputs and run fingerprints.
+- The travel domain's data, prompts and outputs. Its run fingerprints are unchanged apart from
+  the version.
 
 ## [0.1.0] - 2026-11-29
 

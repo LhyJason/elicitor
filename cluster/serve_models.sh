@@ -8,6 +8,11 @@
 # SHARED_MAX_LOADED=1 (default 2) makes that server hold one model at a time, for two models that
 # do not fit on one GPU together (SPEC Q26): the agent's is loaded, then the user's in its place,
 # and a request for the other model swaps them.
+# AGENT_MODELS_DIR, optional, is the model folder of the agent servers (default OLLAMA_MODELS),
+# for an agent model that is not in the shared folder, e.g. Qwen4 copied to the node's own disk
+# (SPEC Q37); SERVER_THREADS, optional, is LLAMA_ARG_THREADS for every server, so the
+# llama-server that Ollama starts takes its share of the job's cores and not every core of the
+# node.
 # Afterwards ELICITOR_SERVERS_AGENT / _USER list the servers, OLLAMA_PIDS their process ids and
 # stop_models stops them.
 
@@ -26,11 +31,13 @@ PY
 export OLLAMA_NOPRUNE=1  # the shared model folder is read-only
 OLLAMA_PIDS=()
 
-# start_server <gpu index> <num_parallel> <max loaded models>: sets SERVER_URL.
+# start_server <gpu index> <num_parallel> <max loaded models> [model folder]: sets SERVER_URL.
 start_server() {
     local port
+    local extra=(OLLAMA_MODELS="${4:-$OLLAMA_MODELS}")
+    if [[ -n "${SERVER_THREADS:-}" ]]; then extra+=(LLAMA_ARG_THREADS="$SERVER_THREADS"); fi
     port=$(python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-    CUDA_VISIBLE_DEVICES=$1 OLLAMA_HOST="127.0.0.1:$port" OLLAMA_NUM_PARALLEL=$2 \
+    env "${extra[@]}" CUDA_VISIBLE_DEVICES=$1 OLLAMA_HOST="127.0.0.1:$port" OLLAMA_NUM_PARALLEL=$2 \
         OLLAMA_MAX_LOADED_MODELS=$3 OLLAMA_KEEP_ALIVE=-1 OLLAMA_FLASH_ATTENTION=1 \
         OLLAMA_CONTEXT_LENGTH="$NUM_CTX" \
         ollama serve > "logs/ollama-${SLURM_JOB_ID:-local}-gpu$1.log" 2>&1 &
@@ -65,7 +72,7 @@ if [[ "$AGENT_GPUS" == 0 ]]; then
     user_urls+=("$SERVER_URL")
 else
     for ((i = 0; i < AGENT_GPUS; i++)); do
-        start_server "$i" "$AGENT_PARALLEL" 1 || return 1
+        start_server "$i" "$AGENT_PARALLEL" 1 "${AGENT_MODELS_DIR:-}" || return 1
         agent_urls+=("$SERVER_URL")
     done
     for ((i = AGENT_GPUS; i < AGENT_GPUS + USER_GPUS; i++)); do

@@ -1,7 +1,8 @@
 """Synthetic users: ground truth for every slot plus an answer style (SPEC §4, Decision Q4).
 
-Ground truth is stratified: within each slot every value is used about equally often, and slots
-are shuffled independently. Backstories live in a separate `backstories.jsonl` beside the persona
+Ground truth is stratified: within each slot every value is used about equally often, or, when
+the schema sets the slot's prior (SPEC Q36), in proportion to that prior; slots are shuffled
+independently. Backstories live in a separate `backstories.jsonl` beside the persona
 file (written once by an LLM in M5) and are merged at load time, so the persona file itself stays
 reproducible from the schema alone.
 
@@ -67,6 +68,11 @@ def stratified(values: tuple[str, ...], n: int, rng: random.Random) -> list[str]
     return out[:n]
 
 
+def is_uniform(probs: tuple[float, ...]) -> bool:
+    """True for a prior with every weight equal (what `prior = "uniform"` gives)."""
+    return max(probs) - min(probs) < 1e-12
+
+
 def stratified_by(
     values: tuple[str, ...], probs: tuple[float, ...], n: int, rng: random.Random
 ) -> list[str]:
@@ -107,7 +113,17 @@ def generate_personas(schema: Schema, n_dev: int, n_eval: int, seed: int) -> lis
     """Dev personas are spread evenly over answer styles, and so are eval personas."""
     rng = random.Random(seed)
     n = n_dev + n_eval
-    columns = {s.name: stratified(s.value_names, n, rng) for s in schema.slots}
+    # A slot with a uniform prior keeps the draw it always had; one whose schema sets its own
+    # prior gets value counts in proportion to it, so the agent's prior is the truth's
+    # distribution (SPEC Q36).
+    columns = {
+        s.name: (
+            stratified(s.value_names, n, rng)
+            if is_uniform(s.prior)
+            else stratified_by(s.value_names, s.prior, n, rng)
+        )
+        for s in schema.slots
+    }
     styles = stratified(STYLES, n, rng)
     # Drawn last, so adding [importance] to a schema changes no value and no style (SPEC Q28).
     levels = {

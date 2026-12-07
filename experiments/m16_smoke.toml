@@ -1,0 +1,57 @@
+# M16 smoke run (SPEC Q36-Q38): every candidate arm of M17's full run on the 12 dev personas of
+# the laptop domain, one replicate, on 4 GPUs (two servers per model group). It measures the call
+# rate that projects the full run, and leakage with the real simulator; the same job writes the
+# laptop backstories and measures rho per question type with `elicitor calibrate`. The agent is
+# Qwen4-35B-A3B and the simulator llama3.3 70B (SPEC Q37). The rho tables are assumed (travel's
+# frozen values, the importance reading of M15); the full run uses the rho measured here.
+# Submit from the repo root:
+#   cluster/submit.sh cluster/m16_smoke.sbatch
+
+name = "m16_smoke"
+domain = "laptop"
+data_dir = "../data"
+split = "dev"
+seed = 16100
+replicates = 1
+budgets = [3, 5, 8]
+tau = 0.9
+selectors = ["fixed", "random", "max_entropy", "eig", "evoi"]
+updaters = ["rule", "llm"]
+phrasers = ["tpl"]
+extra_arms = ["sel=eig_mc,upd=llm,phr=tpl"]
+
+[arm_budgets]
+"sel=eig_mc,upd=llm,phr=tpl" = [5]
+
+[simulator]
+kind = "llm"
+
+[selector.eig]
+rho = { open = 0.99, choice = 0.97, yesno = 0.85, importance = 0.74 }
+
+[selector.evoi]
+rho = { open = 0.99, choice = 0.97, yesno = 0.85, importance = 0.74 }
+
+[selector.eig_mc]
+rho = { open = 0.99, choice = 0.97, yesno = 0.85, importance = 0.74 }
+shortlist = 5
+samples = 3
+
+[updater.rule]
+rho = { open = 0.79, choice = 0.83, yesno = 0.64, importance = 0.51 }
+
+# Levels are read from importance questions only, not from value answers (SPEC Q37): in M15 the
+# LLM reader found a level in 96 % of value answers and was right at rho 0.25.
+[updater.llm]
+volunteered = false
+
+[llm]
+provider = "ollama"
+base_url = "http://127.0.0.1:11434"  # replaced by ELICITOR_SERVERS_AGENT / _USER in the job
+num_ctx = 2048
+think = { agent = false }  # Qwen4 thinks unless told not to; llama3.3 has no thinking mode
+timeout = 600
+
+[llm.models]
+agent = "qwen4:35b-a3b"
+user = "llama3.3:latest"  # the 70B Q4_K_M (42.5 GB); the shared model folder has no :70b tag

@@ -32,6 +32,8 @@ jobs:
       - run: elicitor run experiments/m5_mock.toml --workers 4
       - run: elicitor health results/m5_mock
       - run: elicitor make-data tests/data/phone --check  # the weighted test domain (SPEC M14)
+      - run: elicitor make-data data/laptop --check  # the laptop domain (SPEC Q36)
+      - run: elicitor check-domain data/laptop
       - run: elicitor run experiments/m14_mock.toml
       - run: elicitor run experiments/m15_mock.toml --workers 4  # the LLM path of importance (SPEC M15)
       - run: elicitor health results/m15_mock

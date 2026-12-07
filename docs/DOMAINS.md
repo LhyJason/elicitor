@@ -77,7 +77,8 @@ Things worth knowing:
 
 - **Slots and values.** A slot needs at least 3 values; a categorical slot gets `no_preference`
   added, so 2 of your own are enough. A slot may set `prior`, one positive weight per value
-  (`no_preference` last); the default is uniform.
+  (`no_preference` last); the default is uniform. The agent starts from it, and `make-data`
+  gives the simulated users each value in proportion to it, so the prior is right on average.
 - **Labels** are what the agent says when it offers a value ("Would you prefer Italian food,
   Japanese food, or Mexican food?"), so write them as phrases that read well in a question.
 - **Keywords** are what the rule updater (the agent that needs no LLM) looks for in an answer,
