@@ -110,7 +110,13 @@ def test_prompts_fall_back_per_role(tmp_path):
     assert all(resources.is_generic(roles[name].prompt.path) for name in roles if name != "phrase")
 
     travel = build_roles(TRAVEL / "prompts")
-    assert not any(resources.is_generic(role.prompt.path) for role in travel.values())
+    # Travel has every prompt it reads; `update_importance` (SPEC Q32) is never called on it, as
+    # it has no [importance] table.
+    assert not any(
+        resources.is_generic(role.prompt.path)
+        for name, role in travel.items()
+        if name != "update_importance"
+    )
     assert resources.prompt_file(TRAVEL / "prompts", "styles.toml").parent == TRAVEL / "prompts"
     assert resources.is_generic(resources.prompt_file(domain / "prompts", "styles.toml"))
 
@@ -143,6 +149,8 @@ def test_travel_messages_are_unchanged(schema):
         "second": "- s",
     }  # fmt: skip
     for name, role in roles.items():
+        if name == "update_importance":  # never called on travel (SPEC Q32)
+            continue
         old = load_prompt(TRAVEL / "prompts" / f"{name}.txt").render(context)
         assert role.prompt.render(context) == old
         assert "rule" not in rendered(old).split()
@@ -181,6 +189,8 @@ def test_every_generic_role_renders_from_its_callers_context(tmp_path):
         "update": {"slot_description": slot.description, "values": value_lines(slot),
                    "question": slot.question, "answer": "pizza", "no_preference_note": "",
                    "no_preference_rule": ""},
+        "update_importance": {"slot_description": slot.description, "levels": "- minor: m",
+                              "question": "How much?", "answer": "a must"},
         "phrase": {"template": slot.question, "slot_description": slot.description,
                    "kind_rule": "- k"},
         "simulate": {"profile": "- p", "backstory": "", "style_guide": "s",

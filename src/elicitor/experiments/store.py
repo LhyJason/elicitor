@@ -56,7 +56,17 @@ def prompt_files_read(config: ExperimentConfig) -> list[str]:
             files.add("phrase.txt")
         if arm.selector == "eig_mc":
             files |= {"imagine.txt", "update.txt"}  # imagined answers are read by the updater
+    # The LLM reading of importance levels (SPEC Q32), only in a schema that has them, so the
+    # list of every other run is what it was.
+    if "update.txt" in files and _has_importance(config):
+        files.add("update_importance.txt")
     return sorted(files)
+
+
+def _has_importance(config: ExperimentConfig) -> bool:
+    from elicitor.schema import load_schema
+
+    return load_schema(config.schema_path).importance is not None
 
 
 def packaged_prompts(config: ExperimentConfig) -> list[Path]:

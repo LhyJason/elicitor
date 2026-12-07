@@ -1,0 +1,34 @@
+# M15 local sanity run (SPEC Q35): the calibration of experiments/m15_phone.toml (the same seed,
+# so the same questions to the 12 dev personas of tests/data/phone) on a small local model that
+# both answers and reads. Not the measurement: it looks for obvious prompt problems only, and its
+# numbers decide nothing. Needs Ollama running locally with the model already pulled:
+#   elicitor calibrate experiments/m15_ollama.toml --workers 4
+
+name = "m15_ollama"
+domain = "phone"
+data_dir = "../tests/data"
+split = "dev"
+seed = 15100
+replicates = 1
+budgets = [5]
+tau = 0.9
+selectors = ["max_entropy"]
+updaters = ["rule", "llm"]
+phrasers = ["tpl"]
+
+[simulator]
+kind = "llm"
+
+[updater.rule]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9, importance = 0.7 }  # as in m15_phone.toml
+
+[llm]
+provider = "ollama"
+base_url = "http://127.0.0.1:11434"
+num_ctx = 2048
+think = false  # qwen3 thinks unless told not to
+timeout = 300
+
+[llm.models]
+agent = "qwen3:4b"
+user = "qwen3:4b"

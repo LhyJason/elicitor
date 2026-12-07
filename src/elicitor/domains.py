@@ -54,6 +54,24 @@ catalog_size = 100
 label = "no particular preference"
 keywords = ["no preference", "don't mind", "don't care", "either way", "anything is fine"]
 
+# Optional: importance weights (SPEC Q28). Uncomment to let every user care more about some
+# slots than others; the agent then also learns how much each slot matters, and can ask it
+# ("How much does the price matter to you?"). Without this table every slot counts the same.
+#   levels    at least 2, least important first; `weight` must increase; `label` completes
+#             "That is ... for me." and is always a keyword; no level keyword may be a value's
+#   prior     how common each level is, one weight per level; default uniform
+#   question  the importance question, with the slot's `topic` as {{topic}}
+# A slot may then also set `topic = "the price"` (how the question names it; default its name)
+# and `importance_prior = [...]` (its own prior over the levels).
+# [importance]
+# levels = [
+#     {{ name = "minor", weight = 0.5, label = "nice to have", keywords = ["not a big deal"] }},
+#     {{ name = "normal", weight = 1.0, label = "important", keywords = ["matters to me"] }},
+#     {{ name = "major", weight = 2.0, label = "a must", keywords = ["essential"] }},
+# ]
+# prior = [0.3, 0.5, 0.2]
+# question = "How much does {{topic}} matter to you?"
+
 # A slot is one thing the agent can ask about.
 #   kind         "categorical" (unordered values) or "ordinal" (bins of a number)
 #   description  what the slot means; the prompts read it, so write it for a reader
@@ -156,7 +174,7 @@ def check_domain(domain_dir: str | Path) -> DomainReport:
         f"domain {schema.domain!r}: {len(schema.slots)} slots ({', '.join(schema.slot_names)})"
     )
     _check_slots(schema, report)
-    _check_prompts(domain_dir / "prompts", report)
+    _check_prompts(domain_dir / "prompts", report, weighted=schema.importance is not None)
     _check_data(domain_dir, schema, report)
     _check_session(schema, report)
     return report
@@ -220,9 +238,11 @@ def _check_levels(schema: Schema, owners: dict[str, set[str]], report: DomainRep
             )
 
 
-def _check_prompts(prompts_dir: Path, report: DomainReport) -> None:
+def _check_prompts(prompts_dir: Path, report: DomainReport, weighted: bool = False) -> None:
     own, generic = [], []
-    for name in (*(f"{role}.txt" for role in ROLE_NAMES), resources.STYLES_FILE):
+    # `update_importance` is read only in a schema with an [importance] table (SPEC Q32).
+    roles = [r for r in ROLE_NAMES if weighted or r != "update_importance"]
+    for name in (*(f"{role}.txt" for role in roles), resources.STYLES_FILE):
         path = resources.prompt_file(prompts_dir, name)
         if resources.is_generic(path):
             generic.append(name)

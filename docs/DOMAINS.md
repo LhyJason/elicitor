@@ -121,10 +121,14 @@ importance_prior = [0.1, 0.3, 0.6]   # this slot's own prior over the levels
 - The selector **`evoi`** asks the question whose answer is expected to raise the best item's
   score most, where `eig` asks the one that removes the most uncertainty. It needs a catalog and
   works with or without the table.
-- The LLM updater, LLM simulator and LLM phrasing do not handle importance questions yet: use
-  the rule updater and the rule oracle (`[simulator] kind = "oracle"`) with a weighted schema.
+- The LLM roles handle importance too. The LLM updater reads the levels with one more prompt,
+  `update_importance.txt` (generic, like the others; a domain may ship its own), both from the
+  answer to "how much does it matter?" and from an answer about the value that says it. The LLM
+  simulator's profile says how much each slot matters, and `eig_mc` imagines users with a value
+  and a level. `elicitor calibrate` on a weighted schema also measures how well the levels are
+  read.
 
-Without the table nothing changes. The details are in the SPEC, decisions Q28 to Q31.
+Without the table nothing changes. The details are in the SPEC, decisions Q28 to Q35.
 
 ## Checking a domain
 

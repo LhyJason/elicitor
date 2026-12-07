@@ -19,11 +19,16 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
   `update` prompt and with the generic one, and reports the paired difference per question type.
 - **`elicitor analyze` also writes `questions.csv`**: which slot and question type each arm asks
   at each turn, for any run. The other tables, figures and `results.md` are unchanged.
-- **Importance weights, without an LLM so far** (SPEC, decisions Q28 to Q31). A schema may have
-  an `[importance]` table of levels with weights. Each simulated user then has a level per slot
-  that the agent does not know, utility is the weighted mean of the match scores, the agent can
-  ask how much a slot matters, and the rule updater and the rule oracle handle those questions.
-  A schema without the table, such as travel, behaves exactly as before.
+- **Importance weights** (SPEC, decisions Q28 to Q35). A schema may have an `[importance]` table
+  of levels with weights. Each simulated user then has a level per slot that the agent does not
+  know, utility is the weighted mean of the match scores, and the agent can ask how much a slot
+  matters. The rule updater and the rule oracle handle those questions, and so do the LLM roles:
+  a new generic prompt, `update_importance`, reads the level from an answer, the LLM simulated
+  user knows how much each slot matters to it, and `eig_mc` imagines answers over value and
+  level. `elicitor calibrate` measures how well levels are read; the demo shows the level
+  beliefs, `new-domain`'s template has a commented example, and `analyze` adds
+  `importance_mass` to its tables. A schema without the table, such as travel, behaves exactly
+  as before.
 - **Selector `evoi`**: asks the question whose answer is expected to raise the top item's score
   most (expected value of information), computed exactly under the answer model. It needs a
   catalog and works on any schema.

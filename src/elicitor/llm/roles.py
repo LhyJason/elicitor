@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
 from elicitor import resources
 from elicitor.schema import ORDINAL, Schema, Slot, Wording, load_schema
 
-AGENT = "agent"  # the agent's roles: update, phrase, imagine
+AGENT = "agent"  # the agent's roles: update, update_importance, phrase, imagine
 USER = "user"  # the simulated user's roles: simulate, backstory; the judge study's pair
 GROUPS = (AGENT, USER)
 
@@ -104,6 +104,21 @@ def update_model(slot: Slot) -> type[BaseModel]:
 def update_scores(reply: BaseModel, slot: Slot) -> list[int]:
     """Scores from an `update` reply, in the slot's value order."""
     return [getattr(reply.scores, f"v{i}") for i in range(len(slot.values))]  # type: ignore[attr-defined]
+
+
+def importance_model(slot: Slot) -> type[BaseModel]:
+    """Output model of the `update_importance` role (SPEC Q32): evidence plus a score for every
+    importance level of the slot."""
+    if slot.importance is None:
+        raise ValueError("the schema has no [importance] table to read")
+    return _update_model(f"{slot.name}__importance", slot.importance.level_names)
+
+
+def importance_scores(reply: BaseModel, slot: Slot) -> list[int]:
+    """Scores from an `update_importance` reply, in the order of the levels."""
+    assert slot.importance is not None
+    n = len(slot.importance.levels)
+    return [getattr(reply.scores, f"v{i}") for i in range(n)]  # type: ignore[attr-defined]
 
 
 # ---------------------------------------------------------------- prompts
@@ -192,6 +207,13 @@ def value_lines(slot: Slot) -> str:
     return "\n".join(f"- {v.name}: {v.label}" for v in slot.values)
 
 
+def level_lines(slot: Slot) -> str:
+    """The slot's importance levels as prompt lines, least important first: `- name: label`."""
+    if slot.importance is None:
+        raise ValueError("the schema has no [importance] table to read")
+    return "\n".join(f"- {level.name}: {level.label}" for level in slot.importance.levels)
+
+
 # ---------------------------------------------------------------- registry
 
 
@@ -206,7 +228,10 @@ class Role:
     max_tokens: int
 
 
-ROLE_NAMES = ("update", "phrase", "simulate", "imagine", "backstory", "plan", "judge", "pair")
+ROLE_NAMES = (
+    "update", "update_importance", "phrase", "simulate", "imagine", "backstory", "plan", "judge",
+    "pair",
+)  # fmt: skip
 
 
 def build_roles(
@@ -242,6 +267,16 @@ def build_roles(
             mock=mock.mock_update,
             temperature=0.0,
             max_tokens=300,
+        ),
+        # Importance levels (SPEC Q32): called only in a schema with an [importance] table.
+        "update_importance": Role(
+            name="update_importance",
+            group=AGENT,
+            prompt=lazy("update_importance.txt"),
+            output=lambda ctx: importance_model(ctx["slot"]),
+            mock=mock.mock_update_importance,
+            temperature=0.0,
+            max_tokens=200,
         ),
         "phrase": Role(
             name="phrase",

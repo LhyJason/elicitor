@@ -44,7 +44,10 @@ def test_generic_roles_read_the_package_prompt_and_the_others_stay(schema):
     mixed = build_roles(PROMPTS, generic={"update"})
     assert mixed["update"].prompt.path == resources.generic_prompts_dir() / "update.txt"
     for name in ROLE_NAMES:
-        if name != "update":
+        if name == "update_importance":  # travel has no file of its own (SPEC Q32)
+            assert mixed[name].prompt.path == own[name].prompt.path
+            assert resources.is_generic(own[name].prompt.path)
+        elif name != "update":
             assert mixed[name].prompt.path == own[name].prompt.path == PROMPTS / f"{name}.txt"
     context = {**update_context(schema), "no_preference_rule": ""}
     travel = own["update"].prompt.render(context)

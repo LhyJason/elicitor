@@ -14,6 +14,12 @@ Every question is asked first and every answer read second, so a single GPU can 
 simulator's model while it answers and the agent's model while it reads (SPEC Q26). With
 `generic`, a third reader, `llm_generic`, is the LLM updater on the package's generic `update`
 prompt: both prompts read the same answers, and the paired difference is estimated per type.
+
+In a schema with an `[importance]` table (SPEC Q35) every slot's importance question is asked
+too, after its value questions, and read like the others with the levels as outcomes (a fourth
+type, `importance`). The answers to value questions are also checked for a level the reader
+found in them (`volunteered`): how often the level belief moved, and how often it moved to the
+persona's true level. Without the table nothing of this is asked or written.
 """
 
 from __future__ import annotations
@@ -35,7 +41,16 @@ from elicitor.jsonl import read_jsonl, write_jsonl
 from elicitor.metrics import leaked_slots
 from elicitor.personas import Persona, load_personas
 from elicitor.phrasing import template_question
-from elicitor.questions import CHOICE, KINDS, YESNO, Question, candidates, noise_free_outcome
+from elicitor.questions import (
+    ALL_KINDS,
+    CHOICE,
+    IMPORTANCE,
+    KINDS,
+    YESNO,
+    Question,
+    candidates,
+    noise_free_outcome,
+)
 from elicitor.questions import outcomes as question_outcomes
 from elicitor.rng import derive_rng
 from elicitor.schema import Schema, load_schema
@@ -56,29 +71,62 @@ def calibration_questions(schema: Schema, persona: Persona, seed: int) -> list[Q
         choices = candidates(slot, (CHOICE,))
         pairs = [q for q in choices if len(q.values) == 2]
         triples = [q for q in choices if len(q.values) == 3]
-        out += [rng.choice(pairs), rng.choice(triples)] if triples else rng.sample(pairs, 2)
+        # A slot with two concrete values has one pair and no triple: it gets that one (Q35).
+        out += (
+            [rng.choice(pairs), rng.choice(triples)]
+            if triples
+            else rng.sample(pairs, min(2, len(pairs)))
+        )
         out += rng.sample(candidates(slot, (YESNO,)), 2)
+        # No random number is drawn for it, so the value questions are those of before (Q35).
+        if slot.importance is not None:
+            out.append(Question(slot.name, IMPORTANCE))
     return out
 
 
-def reading(
-    schema: Schema, updater: Updater, question: Question, text: str, answer: str, truth: str
-) -> float:
-    """1 when the true outcome alone has the largest likelihood, 1/j when j outcomes tie for it
-    and the true one is among them, else 0."""
-    prior = Belief.prior(schema)
-    posterior, _ = updater.update(prior, question, text, answer)
-    slot = schema.slot(question.slot)
+def _top_share(scores: dict[str, float], truthful: str) -> float:
+    """1 when `truthful` alone has the largest score, 1/j when j tie for it with it, else 0."""
+    top = max(scores.values())
+    best = [w for w, s in scores.items() if s >= top * (1 - _TIE)]
+    return 1 / len(best) if truthful in best else 0.0
+
+
+def _level_ratios(prior: Belief, posterior: Belief, slot: str) -> dict[str, float]:
+    names = prior.schema.slot(slot).importance.level_names  # type: ignore[union-attr]
+    before, after = prior.importance_probs(slot), posterior.importance_probs(slot)
+    return {lv: a / b for lv, b, a in zip(names, before, after, strict=True) if b > 0}
+
+
+def _value_reading(prior: Belief, posterior: Belief, question: Question, truth: str) -> float:
+    slot = prior.schema.slot(question.slot)
+    if question.kind == IMPORTANCE:
+        return _top_share(_level_ratios(prior, posterior, slot.name), truth)
     before, after = prior.probs(slot.name), posterior.probs(slot.name)
     ratio = {v: a / b for v, b, a in zip(slot.value_names, before, after, strict=True) if b > 0}
     by_outcome: dict[str, list[float]] = defaultdict(list)
     for value, r in ratio.items():
         by_outcome[noise_free_outcome(question, value)].append(r)
     scores = {w: sum(rs) / len(rs) for w, rs in by_outcome.items()}
-    top = max(scores.values())
-    best = [w for w, s in scores.items() if s >= top * (1 - _TIE)]
-    truthful = noise_free_outcome(question, truth)
-    return 1 / len(best) if truthful in best else 0.0
+    return _top_share(scores, noise_free_outcome(question, truth))
+
+
+def volunteered_reading(prior: Belief, posterior: Belief, slot: str, level: str) -> float | None:
+    """For an answer to a value question (SPEC Q35): None when the level belief did not move
+    (no level read), else 1 when `level` alone gained the most, 1/j for a j-way tie, else 0."""
+    ratios = _level_ratios(prior, posterior, slot)
+    if max(ratios.values()) <= min(ratios.values()) * (1 + _TIE):
+        return None
+    return _top_share(ratios, level)
+
+
+def reading(
+    schema: Schema, updater: Updater, question: Question, text: str, answer: str, truth: str
+) -> float:
+    """1 when the true outcome alone has the largest likelihood, 1/j when j outcomes tie for it
+    and the true one is among them, else 0. For an importance question `truth` is the level."""
+    prior = Belief.prior(schema)
+    posterior, _ = updater.update(prior, question, text, answer)
+    return _value_reading(prior, posterior, question, truth)
 
 
 def rho_hat(correct: np.ndarray, chance: np.ndarray) -> float:
@@ -146,6 +194,54 @@ def difference(
     }
 
 
+def volunteered_estimate(rows: list[dict[str, Any]], updater: str, resamples: int) -> dict:
+    """How often one reader found a level in the answers to value questions, and how often it
+    was the true one (SPEC Q35): `read_rate` and `rho` (with a bootstrap CI over personas) on
+    the slots where the persona has a level, `read_rate_no_level` on the others."""
+    with_level: dict[str, list[float | None]] = defaultdict(list)
+    without = []
+    for r in rows:
+        if "volunteered" not in r:
+            continue
+        score = r["volunteered"][updater]
+        if r["level"] is None:
+            without.append(score is not None)
+        else:
+            with_level[r["persona"]].append(score)
+    # The number of levels, from any importance row.
+    levels = next(r["outcomes"] for r in rows if r["question"]["kind"] == IMPORTANCE)
+    personas = sorted(with_level)
+
+    def rho_of(ids: list[str]) -> float | None:
+        read = [s for p in ids for s in with_level[p] if s is not None]
+        if not read:
+            return None
+        return rho_hat(np.array(read, dtype=float), np.full(len(read), 1 / levels))
+
+    answers = sum(len(v) for v in with_level.values())
+    read = sum(s is not None for v in with_level.values() for s in v)
+    rho = rho_of(personas)
+    out: dict[str, Any] = {
+        "answers": answers,
+        "read": read,
+        "read_rate": round(read / answers, 4) if answers else None,
+        "correct_rate": None,
+        "chance": round(1 / levels, 4),
+        "rho": None if rho is None else round(rho, 4),
+        "ci_low": None,
+        "ci_high": None,
+        "answers_no_level": len(without),
+        "read_rate_no_level": round(sum(without) / len(without), 4) if without else None,
+    }
+    if rho is not None:
+        scores = [s for v in with_level.values() for s in v if s is not None]
+        out["correct_rate"] = round(sum(scores) / len(scores), 4)
+        boots = [b for ids in _resamples(personas, resamples) if (b := rho_of(ids)) is not None]
+        low, high = np.percentile(boots, [2.5, 97.5])
+        out["ci_low"], out["ci_high"] = round(float(low), 4), round(float(high), 4)
+    return out
+
+
 def prompt_source(path: str | Path, domain: str) -> dict[str, str]:
     """Where a reader's prompt file comes from, and its SHA-256."""
     path = Path(path)
@@ -172,6 +268,8 @@ def calibrate(
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     schema = load_schema(config.schema_path)
+    weighted = schema.importance is not None
+    kinds = ALL_KINDS if weighted else KINDS
     personas = load_personas(config.personas_path, split="dev")
     client = None
     # Without an [llm] table (an oracle file) only the rule updater reads the answers.
@@ -204,23 +302,40 @@ def calibrate(
         text = template_question(slot, question)
         rng = derive_rng(config.seed, persona.id, "calibrate", json.dumps(question.to_dict()))
         answer = simulator.respond(question, text, persona, rng)
-        return {
+        truth = persona.truth[slot.name]
+        level = (persona.importance or {}).get(slot.name)
+        if question.kind == IMPORTANCE:
+            # A slot without a preference has no level: the lowest stands in (SPEC Q29).
+            assert slot.importance is not None
+            truth = level if level is not None else slot.importance.level_names[0]
+        row = {
             "persona": persona.id,
             "style": persona.style,
             "question": question.to_dict(),
             "text": text,
             "answer": answer,
-            "truth": persona.truth[slot.name],
+            "truth": truth,
             "outcomes": len(question_outcomes(slot, question)),
             "leaks": leaked_slots(schema, slot.name, answer),
         }
+        if weighted:
+            row["level"] = level
+        return row
 
     def read(task: tuple[Question, dict[str, Any]]) -> dict[str, Any]:
         question, row = task
-        row["correct"] = {
-            name: reading(schema, u, question, row["text"], row["answer"], row["truth"])
-            for name, u in updaters.items()
-        }
+        prior = Belief.prior(schema)
+        correct, volunteered = {}, {}
+        for name, u in updaters.items():
+            posterior, _ = u.update(prior, question, row["text"], row["answer"])
+            correct[name] = _value_reading(prior, posterior, question, row["truth"])
+            if weighted and question.kind != IMPORTANCE:
+                # With no level, any level read counts as a read; the score is then unused.
+                level = row["level"] or schema.importance.level_names[0]  # type: ignore[union-attr]
+                volunteered[name] = volunteered_reading(prior, posterior, question.slot, level)
+        row["correct"] = correct
+        if volunteered:
+            row["volunteered"] = volunteered
         return row
 
     tasks = [(p, q) for p in personas for q in calibration_questions(schema, p, config.seed)]
@@ -243,13 +358,20 @@ def calibrate(
         "personas": len(personas),
         "answers": len(rows),
         "leak_rate": round(sum(bool(r["leaks"]) for r in rows) / len(rows), 4),
-        "rho": {name: {k: estimate(rows, name, k, resamples) for k in KINDS} for name in updaters},
+        "rho": {name: {k: estimate(rows, name, k, resamples) for k in kinds} for name in updaters},
         "llm": llm,
     }
+    if weighted:
+        result["volunteered"] = {
+            name: volunteered_estimate(rows, name, resamples) for name in updaters
+        }
+        if client is not None:  # the prompt the LLM readers score levels with (SPEC Q32)
+            path = client.roles["update_importance"].prompt.path  # type: ignore[union-attr]
+            result["importance_prompt"] = prompt_source(path, config.domain)
     if generic_client is not None:
         assert client is not None
         result["generic_minus_llm"] = {
-            k: difference(rows, "llm", GENERIC, k, resamples) for k in KINDS
+            k: difference(rows, "llm", GENERIC, k, resamples) for k in kinds
         }
         result["prompts"] = {
             name: prompt_source(c.roles["update"].prompt.path, config.domain)  # type: ignore[union-attr]
@@ -266,26 +388,42 @@ def calibrate(
 
 def format_calibration(result: dict[str, Any]) -> str:
     w = max(8, *(len(name) for name in result["rho"]))
+    k = max(8, *(len(kind) for kinds in result["rho"].values() for kind in kinds))
     lines = [
         f"{result['answers']} answers from {result['personas']} dev personas, "
         f"leak rate {result['leak_rate']:.1%}",
-        f"{'updater':<{w}} kind     answers  correct  chance   rho     95% CI",
+        f"{'updater':<{w}} {'kind':<{k}} answers  correct  chance   rho     95% CI",
     ]
     for name, kinds in result["rho"].items():
         for kind, r in kinds.items():
             lines.append(
-                f"{name:<{w}} {kind:<8} {r['answers']:>7}  {r['correct_rate']:.3f}    "
+                f"{name:<{w}} {kind:<{k}} {r['answers']:>7}  {r['correct_rate']:.3f}    "
                 f"{r['chance']:.3f}    {r['rho']:.3f}   [{r['ci_low']:.3f}, {r['ci_high']:.3f}]"
+            )
+    if "volunteered" in result:
+        lines.append("levels read from answers to value questions (SPEC Q35):")
+        lines.append(f"{'updater':<{w}} answers  read    rho     95% CI            no level: read")
+        for name, v in result["volunteered"].items():
+            rho = "-" if v["rho"] is None else f"{v['rho']:.3f}"
+            ci = "-" if v["ci_low"] is None else f"[{v['ci_low']:.3f}, {v['ci_high']:.3f}]"
+            read = "-" if v["read_rate"] is None else f"{v['read_rate']:.3f}"
+            none = v["read_rate_no_level"]
+            lines.append(
+                f"{name:<{w}} {v['answers']:>7}  {read}   {rho:<6}  {ci:<16}  "
+                f"{'-' if none is None else f'{none:.3f}'} of {v['answers_no_level']}"
             )
     if "generic_minus_llm" in result:
         lines.append(f"{GENERIC} - llm, the same answers (paired):")
         for kind, d in result["generic_minus_llm"].items():
             lines.append(
-                f"{'':<{w}} {kind:<8} {d['difference']:+.3f}   "
+                f"{'':<{w}} {kind:<{k}} {d['difference']:+.3f}   "
                 f"[{d['ci_low']:+.3f}, {d['ci_high']:+.3f}]"
             )
         for name, source in result["prompts"].items():
             lines.append(f"{name:<{w}} reads {source['file']} (sha256 {source['sha256'][:12]})")
+    if "importance_prompt" in result:
+        source = result["importance_prompt"]
+        lines.append(f"levels read with {source['file']} (sha256 {source['sha256'][:12]})")
     return "\n".join(lines)
 
 
