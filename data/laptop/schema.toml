@@ -1,0 +1,272 @@
+# Laptop domain (SPEC Q36): the second domain of the experiments, built so that the order of the
+# questions can matter. Travel's slots all had uniform priors, 3 to 5 values and equal weight,
+# and K = 8 asked nearly all 9 of them (SPEC Q27). Here, in contrast:
+# - 14 slots, so K = 3 / 5 / 8 leaves most of them unasked;
+# - priors that are not uniform: on some slots most shoppers want the same thing (battery,
+#   memory), on others they are spread out (colour);
+# - 2 to 8 values a slot;
+# - importance levels (SPEC Q28) whose prior differs by slot: the budget, the operating system
+#   and the main use matter to most shoppers, the colour, the ports and the keyboard to few.
+# `colour` has the most values and a flat prior, so it is the most uncertain slot, but it rarely
+# matters; `budget`, `use` and `os` are less uncertain and matter most. That is where `eig`
+# (uncertainty) and `evoi` (usefulness) should part.
+#
+# The priors and the importance priors are made up, not measured on real shoppers; results on
+# this domain say nothing about real users (SPEC Q36). The domain has no prompts of its own: every
+# role reads the generic prompts (SPEC Q24). Personas follow each slot's prior, the catalog does
+# not (every value is offered about equally often). `elicitor make-data data/laptop` writes them.
+#
+# Keywords are matched case-insensitively as whole words or phrases by the rule updater.
+
+domain = "laptop"
+description = "Choosing a laptop to buy."
+
+[wording]
+user = "shopper"
+agent = "shop assistant"
+item = "laptop"
+
+[data]
+persona_seed = 20261601
+n_dev = 12
+n_eval = 48
+catalog_seed = 20261602
+catalog_size = 200
+
+[no_preference]
+label = "no particular preference"
+keywords = [
+    "no particular preference", "no preference", "no strong preference",
+    "don't have a preference", "don't mind", "don't care", "doesn't matter", "either way",
+    "whatever works", "not fussy", "not picky", "anything is fine",
+]
+
+# How much a slot counts for a shopper. The label completes "That is ... for me." and is always a
+# keyword; no keyword here may be a keyword of a slot's value.
+[importance]
+levels = [
+    { name = "minor", weight = 0.5, label = "nice to have", keywords = ["not a big deal", "a bonus", "not that bothered"] },
+    { name = "normal", weight = 1.0, label = "important", keywords = ["matters to me", "fairly important"] },
+    { name = "major", weight = 2.0, label = "a must", keywords = ["essential", "deal-breaker", "non-negotiable", "absolutely need"] },
+]
+prior = [0.3, 0.5, 0.2]
+question = "How much does {topic} matter to you?"
+
+# ---------------------------------------------------------------- ordinal slots
+# Ordinal slots have no no_preference value: every shopper has a bin. The prior lists one weight
+# per bin.
+
+[slot.budget]
+kind = "ordinal"
+description = "The most the shopper wants to pay for the laptop, in US dollars."
+question = "Roughly how much would you like to spend on the laptop?"
+topic = "the price"
+unit = "USD"
+edges = [700, 1000, 1500, 2200]
+constraint = "at_most"
+threshold_question = "Would you like to keep it under ${edge}?"
+prior = [0.2, 0.3, 0.25, 0.15, 0.1]
+importance_prior = [0.05, 0.25, 0.7]
+values = [
+    { name = "under_700", label = "under $700", keywords = ["under $700", "cheap", "as cheap as possible", "tight budget"] },
+    { name = "b700_1000", label = "$700 to $1,000", keywords = ["$700 to $1,000", "under a thousand", "affordable"] },
+    { name = "b1000_1500", label = "$1,000 to $1,500", keywords = ["$1,000 to $1,500", "mid-range"] },
+    { name = "b1500_2200", label = "$1,500 to $2,200", keywords = ["$1,500 to $2,200", "upper mid-range", "high-end"] },
+    { name = "over_2200", label = "over $2,200", keywords = ["over $2,200", "top of the range", "money is no object"] },
+]
+
+[slot.screen_size]
+kind = "ordinal"
+description = "The size of the screen, measured diagonally in inches."
+question = "What screen size would you like?"
+topic = "the screen size"
+unit = "inches"
+edges = [13.5, 15, 16.5]
+constraint = "exact"
+threshold_question = "Would you like a screen smaller than {edge} inches?"
+prior = [0.25, 0.35, 0.3, 0.1]
+values = [
+    { name = "s13", label = "a 13-inch screen", keywords = ["13-inch", "13 inch", "13 inches", "small screen"] },
+    { name = "s14", label = "a 14-inch screen", keywords = ["14-inch", "14 inch", "14 inches"] },
+    { name = "s16", label = "a 15- or 16-inch screen", keywords = ["15-inch", "15 inch", "16-inch", "16 inch", "15.6"] },
+    { name = "s17", label = "a 17-inch or larger screen", keywords = ["17-inch", "17 inch", "18-inch", "huge screen", "biggest screen"] },
+]
+
+[slot.weight]
+kind = "ordinal"
+description = "The most the laptop may weigh, in kilograms."
+question = "How heavy a laptop would you be happy to carry around?"
+topic = "the weight"
+unit = "kg"
+edges = [1.3, 1.8, 2.4]
+constraint = "at_most"
+threshold_question = "Should it weigh less than {edge} kg?"
+prior = [0.2, 0.4, 0.3, 0.1]
+importance_prior = [0.35, 0.45, 0.2]
+values = [
+    { name = "ultralight", label = "under 1.3 kg", keywords = ["under 1.3 kg", "ultralight", "featherweight", "as light as possible"] },
+    { name = "light", label = "1.3 to 1.8 kg", keywords = ["1.3 to 1.8 kg", "light", "lightweight", "easy to carry"] },
+    { name = "standard", label = "1.8 to 2.4 kg", keywords = ["1.8 to 2.4 kg", "average weight", "normal weight"] },
+    { name = "heavy", label = "over 2.4 kg", keywords = ["over 2.4 kg", "heavy is fine", "weight doesn't bother me", "stays on my desk"] },
+]
+
+[slot.memory]
+kind = "ordinal"
+description = "How much memory (RAM) the shopper wants, in gigabytes; more than they need is money wasted."
+question = "How much memory (RAM) would you like?"
+topic = "the amount of memory"
+unit = "GB"
+edges = [12, 24, 48]
+constraint = "exact"
+threshold_question = "Would less than {edge} GB of memory be enough?"
+prior = [0.2, 0.5, 0.22, 0.08]
+importance_prior = [0.35, 0.5, 0.15]
+values = [
+    { name = "m8", label = "8 GB of memory", keywords = ["8 gb", "8gb", "8 gigs"] },
+    { name = "m16", label = "16 GB of memory", keywords = ["16 gb", "16gb", "16 gigs"] },
+    { name = "m32", label = "32 GB of memory", keywords = ["32 gb", "32gb", "32 gigs"] },
+    { name = "m64", label = "64 GB of memory", keywords = ["64 gb", "64gb", "64 gigs"] },
+]
+
+[slot.storage]
+kind = "ordinal"
+description = "How much storage the shopper wants, in gigabytes; more than they need is money wasted."
+question = "How much storage would you like?"
+topic = "the amount of storage"
+unit = "GB"
+edges = [384, 768, 1536]
+constraint = "exact"
+threshold_question = "Would less than {edge} GB of storage be enough?"
+prior = [0.2, 0.4, 0.3, 0.1]
+importance_prior = [0.45, 0.4, 0.15]
+values = [
+    { name = "st256", label = "256 GB of storage", keywords = ["256 gb", "256gb"] },
+    { name = "st512", label = "512 GB of storage", keywords = ["512 gb", "512gb", "half a terabyte"] },
+    { name = "st1tb", label = "1 TB of storage", keywords = ["1 tb", "1tb", "one terabyte", "a terabyte"] },
+    { name = "st2tb", label = "2 TB of storage", keywords = ["2 tb", "2tb", "two terabytes"] },
+]
+
+# ---------------------------------------------------------------- categorical slots
+# The prior lists one weight per value, with no_preference last.
+
+[slot.use]
+kind = "categorical"
+description = "What the shopper will mainly use the laptop for."
+question = "What will you mainly use the laptop for?"
+topic = "what the laptop is best at"
+prior = [0.3, 0.2, 0.15, 0.12, 0.13, 0.1]
+importance_prior = [0.1, 0.3, 0.6]
+values = [
+    { name = "office", label = "office work and browsing", keywords = ["office", "spreadsheets", "emails", "browsing", "documents"] },
+    { name = "study", label = "school or university work", keywords = ["school", "university", "college", "studying", "homework", "lectures"] },
+    { name = "programming", label = "programming", keywords = ["programming", "coding", "software development", "developer"] },
+    { name = "gaming", label = "playing games", keywords = ["gaming", "games", "gamer"] },
+    { name = "creative", label = "photo and video editing", keywords = ["photo editing", "video editing", "editing photos", "editing videos", "creative work"] },
+]
+
+[slot.os]
+kind = "categorical"
+description = "The operating system the laptop runs."
+question = "Which operating system would you like the laptop to run?"
+topic = "the operating system"
+prior = [0.38, 0.3, 0.05, 0.07, 0.2]
+importance_prior = [0.15, 0.35, 0.5]
+values = [
+    { name = "windows", label = "Windows", keywords = ["windows", "a pc"] },
+    { name = "macos", label = "macOS", keywords = ["macos", "mac", "macbook", "apple"] },
+    { name = "chromeos", label = "ChromeOS", keywords = ["chromeos", "chromebook", "chrome os"] },
+    { name = "linux", label = "Linux", keywords = ["linux", "ubuntu"] },
+]
+
+[slot.gpu]
+kind = "categorical"
+description = "Whether the laptop has a separate graphics card."
+question = "Do you need a dedicated graphics card?"
+topic = "the graphics"
+prior = [0.4, 0.25, 0.35]
+importance_prior = [0.4, 0.35, 0.25]
+values = [
+    { name = "integrated", label = "built-in graphics", keywords = ["integrated graphics", "built-in graphics", "integrated", "onboard graphics"] },
+    { name = "dedicated", label = "a dedicated graphics card", keywords = ["dedicated graphics", "graphics card", "discrete gpu", "dedicated gpu", "nvidia"] },
+]
+
+[slot.battery]
+kind = "categorical"
+description = "How long the battery should last away from a socket."
+question = "How long does the battery need to last?"
+topic = "the battery life"
+prior = [0.6, 0.15, 0.25]
+importance_prior = [0.2, 0.45, 0.35]
+values = [
+    { name = "all_day", label = "a battery that lasts all day", keywords = ["all day", "all-day", "long battery", "12 hours", "full day"] },
+    { name = "short", label = "a few hours of battery", keywords = ["a few hours", "few hours", "mostly plugged in", "near a socket"] },
+]
+
+[slot.display]
+kind = "categorical"
+description = "The kind of screen panel."
+question = "What kind of screen would you like?"
+topic = "the type of screen"
+prior = [0.25, 0.2, 0.15, 0.1, 0.3]
+importance_prior = [0.4, 0.45, 0.15]
+values = [
+    { name = "matte", label = "a matte anti-glare screen", keywords = ["matte", "anti-glare", "no glare"] },
+    { name = "oled", label = "a glossy OLED screen", keywords = ["oled", "glossy", "vivid colours", "vivid colors"] },
+    { name = "high_refresh", label = "a high refresh rate screen", keywords = ["high refresh", "120hz", "144hz", "smooth screen"] },
+    { name = "touch", label = "a touchscreen", keywords = ["touchscreen", "touch screen", "stylus", "2-in-1"] },
+]
+
+[slot.ports]
+kind = "categorical"
+description = "The connections the laptop has on its sides."
+question = "Which ports would you like the laptop to have?"
+topic = "the ports"
+prior = [0.15, 0.3, 0.2, 0.35]
+importance_prior = [0.6, 0.3, 0.1]
+values = [
+    { name = "usb_c", label = "only USB-C ports", keywords = ["only usb-c", "usb-c only", "just usb-c"] },
+    { name = "usb_a", label = "USB-C and regular USB-A ports", keywords = ["usb-a", "regular usb", "old usb"] },
+    { name = "full", label = "HDMI, an SD card slot and USB ports", keywords = ["hdmi", "sd card", "card reader", "lots of ports"] },
+]
+
+[slot.keyboard]
+kind = "categorical"
+description = "How the keyboard should feel and look."
+question = "What kind of keyboard would you like?"
+topic = "the keyboard"
+prior = [0.2, 0.2, 0.15, 0.45]
+importance_prior = [0.55, 0.35, 0.1]
+values = [
+    { name = "low_profile", label = "a quiet, low-profile keyboard", keywords = ["low-profile", "quiet keyboard", "shallow keys", "flat keys"] },
+    { name = "deep_travel", label = "a keyboard with deep key travel", keywords = ["deep travel", "key travel", "clicky", "satisfying keys"] },
+    { name = "numpad", label = "a backlit keyboard with a number pad", keywords = ["number pad", "numpad", "numeric keypad", "backlit"] },
+]
+
+[slot.noise]
+kind = "categorical"
+description = "How quiet the laptop should be when it works hard."
+question = "How quiet does the laptop need to be?"
+topic = "how quiet it is"
+prior = [0.15, 0.35, 0.5]
+importance_prior = [0.5, 0.35, 0.15]
+values = [
+    { name = "fanless", label = "a fanless, silent laptop", keywords = ["fanless", "silent", "no fan", "no fans", "dead quiet"] },
+    { name = "quiet", label = "a laptop that stays quiet under load", keywords = ["quiet under load", "fairly quiet", "not too loud", "quiet fans"] },
+]
+
+[slot.colour]
+kind = "categorical"
+description = "The colour of the laptop's case."
+question = "What colour would you like the laptop to be?"
+topic = "the colour"
+importance_prior = [0.8, 0.15, 0.05]
+values = [
+    { name = "silver", label = "silver", keywords = ["silver"] },
+    { name = "grey", label = "space grey", keywords = ["grey", "gray", "graphite"] },
+    { name = "black", label = "black", keywords = ["black"] },
+    { name = "white", label = "white", keywords = ["white"] },
+    { name = "blue", label = "blue", keywords = ["blue", "navy"] },
+    { name = "green", label = "green", keywords = ["green", "sage"] },
+    { name = "pink", label = "pink", keywords = ["pink", "rose"] },
+    { name = "gold", label = "gold", keywords = ["gold", "champagne"] },
+]

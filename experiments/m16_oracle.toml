@@ -1,0 +1,44 @@
+# M16 design check (SPEC Q36, the risk "evoi and eig do not differ on the laptop domain"): on the
+# 12 dev personas of data/laptop, without an LLM, do `evoi` and `eig` ask different questions,
+# and does that change regret? The rule oracle answers at a known noise and the rule updater
+# reads; rho is the same everywhere. A check of the domain's design before the hypotheses are
+# frozen, not an experiment: it reads the dev personas only.
+#   elicitor run experiments/m16_oracle.toml --workers 4
+
+name = "m16_oracle"
+domain = "laptop"
+data_dir = "../data"
+split = "dev"
+seed = 16000
+replicates = 10
+budgets = [3, 5, 8]
+tau = 0.9
+selectors = ["fixed", "random", "max_entropy", "entropy_choice", "eig", "evoi"]
+updaters = ["rule"]
+
+[simulator]
+kind = "oracle"
+rho = { open = 0.9, choice = 0.9, yesno = 0.85, importance = 0.75 }
+volunteer = 0.0
+
+[selector.eig]
+rho = { open = 0.9, choice = 0.9, yesno = 0.85, importance = 0.75 }
+
+[selector.entropy_choice]
+rho = { open = 0.9, choice = 0.9, yesno = 0.85, importance = 0.75 }
+
+[selector.evoi]
+rho = { open = 0.9, choice = 0.9, yesno = 0.85, importance = 0.75 }
+
+[updater.rule]
+rho = { open = 0.9, choice = 0.9, yesno = 0.85, importance = 0.75 }
+
+[analysis]
+metrics = ["regret", "hit@1", "mass_on_truth", "importance_mass", "violations"]
+curve_metrics = ["regret", "mass_on_truth"]
+comparisons = [
+    ["sel=evoi,upd=rule,phr=tpl", "sel=eig,upd=rule,phr=tpl"],
+    ["sel=eig,upd=rule,phr=tpl", "sel=fixed,upd=rule,phr=tpl"],
+    ["sel=eig,upd=rule,phr=tpl", "sel=random,upd=rule,phr=tpl"],
+    ["sel=evoi,upd=rule,phr=tpl", "sel=max_entropy,upd=rule,phr=tpl"],
+]
