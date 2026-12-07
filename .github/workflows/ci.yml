@@ -33,8 +33,12 @@ jobs:
       - run: elicitor health results/m5_mock
       - run: elicitor make-data tests/data/phone --check  # the weighted test domain (SPEC M14)
       - run: elicitor run experiments/m14_mock.toml
+      - run: elicitor run experiments/m15_mock.toml --workers 4  # the LLM path of importance (SPEC M15)
+      - run: elicitor health results/m15_mock
+      - run: elicitor analyze results/m15_mock --no-figures
       - run: elicitor calibrate experiments/m3_eig.toml
       - run: elicitor calibrate experiments/m5_mock.toml --generic --workers 4  # SPEC Q26
+      - run: elicitor calibrate experiments/m15_mock.toml --generic --workers 4  # SPEC Q35
       - run: elicitor judge experiments/m7_mock.toml --workers 4
       - run: elicitor judge-report results/m7_mock
       - name: demo with scripted answers (no LLM)

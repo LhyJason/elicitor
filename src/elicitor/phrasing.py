@@ -18,6 +18,8 @@ KIND_RULES = {
     OPEN: '- Do not list, suggest or contrast possible answers (no "this or that" questions).',
     CHOICE: "- Keep exactly the options it offers, in the same order, and add no others.",
     YESNO: "- Keep it a yes/no question about the option it names.",
+    # SPEC Q33: an importance question asks about the slot's weight, not its value.
+    IMPORTANCE: "- Ask how much it matters to them, not which option they want.",
 }
 
 
@@ -80,13 +82,14 @@ class LLMPhraser:
     def render(self, question: Question, rng: random.Random) -> str:
         from elicitor.llm import LLMParseError
 
-        if question.kind == IMPORTANCE:
-            raise ValueError("the llm phraser does not word importance questions yet (SPEC Q29)")
         template = self.template.render(question)
         slot = self.schema.slot(question.slot)
+        about = slot.description
+        if question.kind == IMPORTANCE:
+            about = f"how much {slot.topic} matters to the {self.schema.wording.user}"
         context = {
             "slot": slot,
-            "slot_description": slot.description,
+            "slot_description": about,
             "template": template,
             "kind_rule": KIND_RULES[question.kind],
         }

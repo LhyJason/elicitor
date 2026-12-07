@@ -204,7 +204,7 @@ def test_pyproject_lists_every_package():
     prompts = src / "elicitor" / "prompts"
     patterns = setuptools["package-data"]["elicitor"]
     matched = {p for pattern in patterns for p in prompts.parent.glob(pattern) if p.is_file()}
-    assert matched >= set(prompts.iterdir()) and len(list(prompts.iterdir())) == 9
+    assert matched >= set(prompts.iterdir()) and len(list(prompts.iterdir())) == 10
 
 
 def test_public_names_and_a_light_import():

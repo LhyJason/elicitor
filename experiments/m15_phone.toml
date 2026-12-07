@@ -1,0 +1,36 @@
+# M15 calibration (SPEC Q35): how well the agent's model reads importance, on the 12 dev personas
+# of the weighted development domain (tests/data/phone). llama3.3 70B answers as each persona
+# (the profile says how much each slot matters, SPEC Q33), qwen3:32b reads (SPEC Q32); the rule
+# updater reads the same answers. Only `elicitor calibrate` reads this file; the arms are there
+# because an experiment file needs them. One GPU, the models taking turns:
+#   cluster/submit.sh cluster/m15_importance.sbatch
+# The agent's model is a setting of this file: M16 decides whether Qwen4 replaces qwen3:32b.
+
+name = "m15_phone"
+domain = "phone"
+data_dir = "../tests/data"
+split = "dev"
+seed = 15100
+replicates = 1
+budgets = [5]
+tau = 0.9
+selectors = ["max_entropy"]
+updaters = ["rule", "llm"]
+phrasers = ["tpl"]
+
+[simulator]
+kind = "llm"
+
+[updater.rule]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9, importance = 0.7 }
+
+[llm]
+provider = "ollama"
+base_url = "http://127.0.0.1:11434"  # replaced by ELICITOR_SERVERS_AGENT / _USER in the job
+num_ctx = 2048
+think = { agent = false }  # qwen3 thinks unless told not to; llama3.3 has no thinking mode
+timeout = 600
+
+[llm.models]
+agent = "qwen3:32b"
+user = "llama3.3:latest"  # the 70B Q4_K_M (42.5 GB); the shared model folder has no :70b tag

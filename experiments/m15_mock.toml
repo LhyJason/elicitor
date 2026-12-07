@@ -1,0 +1,43 @@
+# M15 mock suite: the weighted test domain (tests/data/phone, SPEC Q28-Q35) through every LLM
+# role on the mock backend: the LLM simulator answers (importance questions too, and volunteers a
+# level in some value answers), the LLM updater reads values and levels, the LLM phraser words
+# the questions, and `eig_mc` imagines answers over value and level. Runs in CI; no server
+# needed. A check of the code path, not an experiment: `eig` and `eig_mc` rate importance answers
+# as very reliable (0.95), only so that they ask importance questions within a few turns.
+#   elicitor run experiments/m15_mock.toml --workers 4
+
+name = "m15_mock"
+domain = "phone"
+data_dir = "../tests/data"
+split = "eval"
+seed = 15000
+replicates = 1
+budgets = [3, 5]
+tau = 0.9
+selectors = ["max_entropy", "eig", "evoi"]
+updaters = ["rule", "llm"]
+phrasers = ["tpl"]
+extra_arms = ["sel=eig,upd=llm,phr=llm", "sel=eig_mc,upd=llm,phr=tpl"]
+
+[arm_budgets]
+"sel=eig_mc,upd=llm,phr=tpl" = [3]
+
+[simulator]
+kind = "llm"
+
+[selector.eig]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9, importance = 0.95 }
+
+[selector.evoi]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9, importance = 0.7 }
+
+[selector.eig_mc]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9, importance = 0.95 }
+shortlist = 3
+samples = 2
+
+[updater.rule]
+rho = { open = 0.7, choice = 0.8, yesno = 0.9, importance = 0.7 }
+
+[llm]
+provider = "mock"

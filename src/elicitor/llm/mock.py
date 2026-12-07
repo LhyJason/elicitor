@@ -22,13 +22,18 @@ from elicitor.llm.roles import (
     PhraseReply,
     PlanReply,
     SimulateReply,
+    importance_model,
     update_model,
 )
-from elicitor.questions import noise_free_outcome
-from elicitor.simulator.oracle import render_outcome
-from elicitor.updaters.rule import parse_outcomes
+from elicitor.questions import IMPORTANCE, Question, noise_free_outcome
+from elicitor.schema import Slot
+from elicitor.simulator.oracle import render_level, render_outcome
+from elicitor.updaters.rule import find_levels, parse_outcomes
 
 MOCK_RHO = 0.8  # how often the mock simulator names the true value
+# How often the mock simulator, in a schema with importance levels, ends an answer to a value
+# question with a sentence about its level (SPEC Q33).
+MOCK_VOLUNTEER = 0.25
 
 _STYLE_WRAP = {
     "direct": "{answer}",
@@ -61,6 +66,41 @@ def mock_update(ctx: Mapping[str, Any], rng: random.Random) -> BaseModel:
     return update_model(slot).model_validate({"evidence": evidence, "scores": scores})
 
 
+def mock_update_importance(ctx: Mapping[str, Any], rng: random.Random) -> BaseModel:
+    """Level keywords, scored like `mock_update` scores values (SPEC Q33)."""
+    slot = ctx["slot"]
+    positive, negated = find_levels(slot.importance, ctx["answer"])
+    scores = {}
+    for level in slot.importance.level_names:
+        if level in positive:
+            scores[level] = 9
+        elif level in negated:
+            scores[level] = 1
+        else:
+            scores[level] = 2 if positive else 5
+    evidence = ctx["answer"][:80] if positive or negated else ""
+    return importance_model(slot).model_validate({"evidence": evidence, "scores": scores})
+
+
+def _level_answer(slot: Slot, question: Question, level: str | None, rng: random.Random) -> str:
+    """An answer to an importance question, like the oracle's: the lowest level stands in for a
+    slot without one."""
+    assert slot.importance is not None
+    own = level if level is not None else slot.importance.level_names[0]
+    outcome = AnswerModel(MOCK_RHO).sample(slot, question, own, rng)
+    return render_level(slot.importance.level(outcome))
+
+
+def _volunteer(slot: Slot, level: str | None, answer: str, rng: random.Random) -> str:
+    """In a weighted schema, sometimes add the level to an answer to a value question. Nothing
+    is drawn otherwise, so answers in a schema without levels are unchanged."""
+    if slot.importance is None or level is None:
+        return answer
+    if rng.random() < MOCK_VOLUNTEER:
+        return f"{answer} {render_level(slot.importance.level(level))}"
+    return answer
+
+
 def mock_phrase(ctx: Mapping[str, Any], rng: random.Random) -> BaseModel:
     template = ctx["template"]
     return PhraseReply(question=f"Quick question: {template[0].lower()}{template[1:]}")
@@ -70,8 +110,12 @@ def mock_simulate(ctx: Mapping[str, Any], rng: random.Random) -> BaseModel:
     slot = ctx["slot"]
     question = ctx["q"]
     persona = ctx["persona"]
-    outcome = AnswerModel(MOCK_RHO).sample(slot, question, persona.truth[slot.name], rng)
-    answer = render_outcome(slot, question, outcome)
+    level = (persona.importance or {}).get(slot.name)
+    if question.kind == IMPORTANCE:
+        answer = _level_answer(slot, question, level, rng)
+    else:
+        outcome = AnswerModel(MOCK_RHO).sample(slot, question, persona.truth[slot.name], rng)
+        answer = _volunteer(slot, level, render_outcome(slot, question, outcome), rng)
     wrap = _STYLE_WRAP.get(persona.style, "{answer}")
     keep_case = answer.split()[0] in ("I", "I'd")
     answer_lc = answer if keep_case else answer[0].lower() + answer[1:]
@@ -80,11 +124,16 @@ def mock_simulate(ctx: Mapping[str, Any], rng: random.Random) -> BaseModel:
 
 
 def mock_imagine(ctx: Mapping[str, Any], rng: random.Random) -> BaseModel:
-    """The imagined user answers like the oracle, with the value it was given (rho = 0.8)."""
+    """The imagined user answers like the oracle, with the value it was given (rho = 0.8), and
+    in a weighted schema with the level it was given, like `mock_simulate` (SPEC Q34)."""
     slot = ctx["slot"]
     question = ctx["q"]
+    level = ctx.get("level")
+    if question.kind == IMPORTANCE:
+        return SimulateReply(answer=_level_answer(slot, question, level, rng))
     outcome = AnswerModel(MOCK_RHO).sample(slot, question, ctx["value"], rng)
-    return SimulateReply(answer=render_outcome(slot, question, outcome))
+    answer = _volunteer(slot, level, render_outcome(slot, question, outcome), rng)
+    return SimulateReply(answer=answer)
 
 
 _JOBS = ("a nurse", "an accountant", "a school teacher", "a software developer", "an electrician")

@@ -183,6 +183,8 @@ def test_prompts_render_without_leftover_placeholders(roles, schema, persona):
         },
     }
     for name, role in roles.items():
+        if name == "update_importance":  # needs a schema with levels: tests/test_m15.py
+            continue
         messages = role.prompt.render(contexts[name])
         assert [m["role"] for m in messages] == ["system", "user"]
         # Labels may contain "$100"; an unfilled placeholder looks like "$name".

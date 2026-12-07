@@ -27,11 +27,11 @@ from elicitor.analysis.stats import BOOTSTRAP_RESAMPLES, bootstrap_mean_ci, holm
 from elicitor.episode import CONFIDENT
 from elicitor.experiments.config import Arm
 from elicitor.experiments.store import RunStore, cell_id
-from elicitor.metrics import BELIEF_METRICS, OUTCOME_METRICS
+from elicitor.metrics import BELIEF_METRICS, IMPORTANCE_METRICS, OUTCOME_METRICS
 
 # Episode-level values besides the final metrics (SPEC §12, efficiency).
 EXTRA_VALUES = ("turns", "confident_share", "leak_rate", "map_auc")
-KNOWN_VALUES = (*BELIEF_METRICS, *OUTCOME_METRICS, *EXTRA_VALUES)
+KNOWN_VALUES = (*BELIEF_METRICS, *IMPORTANCE_METRICS, *OUTCOME_METRICS, *EXTRA_VALUES)
 LOWER_IS_BETTER = {"log_loss", "mean_entropy", "regret", "violations", "turns"}
 DEFAULT_METRICS = ("mass_on_truth", "map_accuracy", "log_loss", "regret", "hit@1", "violations",
                    "map_auc")  # fmt: skip
@@ -338,6 +338,15 @@ def _markdown(
     return "\n".join(lines) + "\n"
 
 
+def default_metrics(run: Run) -> list[str]:
+    """`DEFAULT_METRICS`, with `importance_mass` after `map_accuracy` when the run's schema has
+    importance levels (SPEC Q30, M15); a run without them gets exactly the default list."""
+    metrics = list(DEFAULT_METRICS)
+    if all("importance_mass" in e["final_metrics"] for e in run.episodes):
+        metrics.insert(metrics.index("map_accuracy") + 1, "importance_mass")
+    return metrics
+
+
 def _write(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
@@ -371,7 +380,7 @@ def analyze(
             raise RefusedToPublish(problems)
 
     settings = run.state.get("analysis", {})
-    metrics = list(settings.get("metrics", DEFAULT_METRICS))
+    metrics = list(settings.get("metrics", default_metrics(run)))
     curve_metrics = list(settings.get("curve_metrics", DEFAULT_CURVE_METRICS))
     unknown = sorted(set(metrics + curve_metrics) - set(KNOWN_VALUES))
     if unknown:

@@ -27,7 +27,6 @@ from elicitor.experiments import store
 from elicitor.experiments.config import load_config
 from elicitor.experiments.health import check_health
 from elicitor.experiments.runner import SUMMARY_FIELDS, summary_fields
-from elicitor.llm import build_client
 from elicitor.metrics import belief_metrics, outcome_metrics
 from elicitor.personas import (
     Persona,
@@ -36,18 +35,15 @@ from elicitor.personas import (
     stratified_by,
     true_weights,
 )
-from elicitor.phrasing import LLMPhraser, TemplatePhraser, template_question
+from elicitor.phrasing import TemplatePhraser, template_question
 from elicitor.questions import ALL_KINDS, IMPORTANCE, KINDS, Question, candidates, outcomes
 from elicitor.recommender import Recommender, utility, violations
 from elicitor.rng import derive_rng
 from elicitor.schema import NO_PREFERENCE, Schema, load_schema
 from elicitor.selectors import make_selector, unasked_questions
 from elicitor.selectors.eig import EIGSelector
-from elicitor.selectors.eig_mc import MCEIGSelector
 from elicitor.selectors.evoi import EVOISelector
-from elicitor.simulator.llm import LLMSimulator
 from elicitor.simulator.oracle import OracleSimulator
-from elicitor.updaters.llm import LLMUpdater
 from elicitor.updaters.rule import RuleUpdater, find_levels
 from tests.conftest import ROOT, TRAVEL
 
@@ -563,24 +559,6 @@ def test_eig_scores_importance_questions_with_the_others(phone):
     only_values = EIGSelector(kinds=KINDS, rho=1.0).scores(belief, [])
     assert all(q.kind != IMPORTANCE for q, _ in only_values)
     assert all(q.kind == "open" for q, _ in make_selector("eig_open").scores(belief, []))
-
-
-def test_the_llm_parts_do_not_take_importance_questions_yet(phone, tmp_path):
-    client = build_client({"provider": "mock"}, PHONE / "prompts", tmp_path / "cache.sqlite")
-    try:
-        q = Question("size", IMPORTANCE)
-        persona = load_personas(PHONE / "personas.jsonl")[0]
-        with pytest.raises(ValueError, match="importance questions yet"):
-            LLMUpdater(client).update(Belief.prior(phone), q, "How much?", "a lot")
-        with pytest.raises(ValueError, match="importance questions yet"):
-            LLMSimulator(phone, client, {}).respond(q, "How much?", persona, random.Random(0))
-        with pytest.raises(ValueError, match="importance questions yet"):
-            LLMPhraser(phone, client).render(q, random.Random(0))
-        # eig_mc shortlists value questions only.
-        mc = MCEIGSelector(client, seed=0)
-        assert all(q.kind != IMPORTANCE for q, _ in mc.analytic.scores(Belief.prior(phone), []))
-    finally:
-        client.close()
 
 
 # ---------------------------------------------------------------- evoi

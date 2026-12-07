@@ -38,6 +38,8 @@ def belief_lines(schema: Schema, belief: Belief, asked: str | None = None) -> li
         if belief.probs(slot.name).count(p) > 1:
             value = "(undecided)"
         lines.append(f"{mark} {slot.name:<{width}}  {bar(p)} {p:4.2f}  {value}")
+    if belief.has_importance:
+        lines += importance_lines(schema, belief, asked)
     if asked is not None:
         slot = schema.slot(asked)
         lines.append("")
@@ -45,6 +47,30 @@ def belief_lines(schema: Schema, belief: Belief, asked: str | None = None) -> li
         value_width = max(len(v) for v in slot.value_names)
         for value, p in zip(slot.value_names, belief.probs(asked), strict=True):
             lines.append(f"    {value:<{value_width}}  {bar(p)} {p:4.2f}")
+        if belief.has_importance:
+            assert schema.importance is not None
+            names = schema.importance.level_names
+            lines.append(f"  how much {asked} matters:")
+            level_width = max(len(n) for n in names)
+            for level, p in zip(names, belief.importance_probs(asked), strict=True):
+                lines.append(f"    {level:<{level_width}}  {bar(p)} {p:4.2f}")
+    return lines
+
+
+def importance_lines(schema: Schema, belief: Belief, asked: str | None = None) -> list[str]:
+    """In a schema with importance levels (SPEC Q28): one bar per slot for its most probable
+    level, and the expected weight."""
+    assert schema.importance is not None
+    width = max(len(name) for name in schema.slot_names)
+    names = schema.importance.level_names
+    lines = ["", "  how much each matters:"]
+    for slot in schema.slots:
+        mark = ">" if slot.name == asked else " "
+        probs = belief.importance_probs(slot.name)
+        p = max(probs)
+        level = names[probs.index(p)] if probs.count(p) == 1 else "(undecided)"
+        weight = belief.expected_weight(slot.name)
+        lines.append(f"{mark} {slot.name:<{width}}  {bar(p)} {p:4.2f}  {level} (E[w] {weight:.2f})")
     return lines
 
 
