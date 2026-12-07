@@ -1,0 +1,10 @@
+slot,kind,shortlisted,ranked_first,chosen,analytic,estimate,estimate_minus_analytic
+activity,open,432,0,240,2.23871,1.11586,-1.12285
+budget,open,240,0,240,1.92439,1.25832,-0.666076
+climate,open,384,0,240,1.92439,1.12355,-0.800838
+food,open,960,0,0,1.92439,0.692237,-1.23215
+lodging,open,720,0,192,2.23871,1.06723,-1.17148
+pace,open,1104,0,48,1.92439,0.963849,-0.960542
+setting,open,1200,1200,0,2.23871,0.674803,-1.5639
+transport,open,720,0,0,1.92439,0.947943,-0.976449
+trip_length,open,240,0,240,1.92439,1.23571,-0.688685

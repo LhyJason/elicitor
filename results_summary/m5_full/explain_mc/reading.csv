@@ -1,0 +1,12 @@
+arm,budget,slot,kind,turns,analytic_eig,estimate,realized_gain,truth_mass_change,map_on_truth
+"sel=eig_mc,upd=llm,phr=tpl",5,activity,open,240,2.23871,1.1236,1.15766,0.551375,0.995833
+"sel=eig_mc,upd=llm,phr=tpl",5,budget,open,240,1.92439,1.25832,1.23946,0.614428,0.991667
+"sel=eig_mc,upd=llm,phr=tpl",5,climate,open,240,1.92439,1.14195,0.987074,0.509429,1
+"sel=eig_mc,upd=llm,phr=tpl",5,lodging,open,192,2.23871,1.07962,1.04758,0.497266,0.984375
+"sel=eig_mc,upd=llm,phr=tpl",5,pace,open,48,1.92439,1.07346,0.968401,0.448001,0.916667
+"sel=eig_mc,upd=llm,phr=tpl",5,trip_length,open,240,1.92439,1.23571,1.21522,0.602741,1
+"sel=eig,upd=llm,phr=tpl",5,activity,open,240,2.23871,nan,1.15766,0.551375,0.995833
+"sel=eig,upd=llm,phr=tpl",5,climate,open,240,1.92439,nan,0.987074,0.509429,1
+"sel=eig,upd=llm,phr=tpl",5,lodging,open,240,2.23871,nan,1.04408,0.497147,0.9875
+"sel=eig,upd=llm,phr=tpl",5,pace,open,240,1.92439,nan,0.97591,0.466485,0.920833
+"sel=eig,upd=llm,phr=tpl",5,setting,open,240,2.23871,nan,1.04523,0.496739,0.995833

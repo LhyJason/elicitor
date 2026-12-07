@@ -99,7 +99,13 @@ class ExperimentConfig:
 
 def load_config(path: str | Path) -> ExperimentConfig:
     path = Path(path)
-    source = path.read_text(encoding="utf-8")
+    return parse_config(path.read_text(encoding="utf-8"), path)
+
+
+def parse_config(source: str, path: str | Path) -> ExperimentConfig:
+    """An experiment file's text, read as if it were at `path` (relative paths resolve from
+    there). `explain-mc` reads the text a run folder stored this way (SPEC Q27)."""
+    path = Path(path)
     raw = tomllib.loads(source)
     unknown = set(raw) - _KEYS
     if unknown:

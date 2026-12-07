@@ -1,0 +1,10 @@
+mode,metric,budget,arm_a,arm_b,personas,mean_a,mean_b,diff,ci_low,ci_high
+recorded,mass_on_truth,5,"sel=eig_mc,upd=llm,phr=tpl","sel=eig,upd=llm,phr=tpl",48,0.540599,0.513464,0.0271345,0.0193555,0.0353615
+recorded,violations,5,"sel=eig_mc,upd=llm,phr=tpl","sel=eig,upd=llm,phr=tpl",48,0.3375,1.2375,-0.9,-1.0875,-0.7125
+recorded,regret,5,"sel=eig_mc,upd=llm,phr=tpl","sel=eig,upd=llm,phr=tpl",48,0.109568,0.111574,-0.00200617,-0.0308642,0.0263889
+analytic,mass_on_truth,5,"sel=eig_mc,upd=llm,phr=tpl","sel=eig,upd=llm,phr=tpl",48,0.651608,0.65775,-0.00614167,-0.007975,-0.00430833
+analytic,violations,5,"sel=eig_mc,upd=llm,phr=tpl","sel=eig,upd=llm,phr=tpl",48,0.333333,1.25,-0.916667,-1.09583,-0.7375
+analytic,regret,5,"sel=eig_mc,upd=llm,phr=tpl","sel=eig,upd=llm,phr=tpl",48,0.113735,0.112346,0.00138889,-0.0294753,0.0319444
+rule_reader,mass_on_truth,5,"sel=eig_mc,upd=llm,phr=tpl","sel=eig,upd=llm,phr=tpl",48,0.525942,0.507069,0.018873,0.012177,0.0258962
+rule_reader,violations,5,"sel=eig_mc,upd=llm,phr=tpl","sel=eig,upd=llm,phr=tpl",48,0.316667,1.20417,-0.8875,-1.05417,-0.720729
+rule_reader,regret,5,"sel=eig_mc,upd=llm,phr=tpl","sel=eig,upd=llm,phr=tpl",48,0.121759,0.118981,0.00277778,-0.0274691,0.0316358

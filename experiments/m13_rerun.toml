@@ -1,0 +1,49 @@
+# M13 fallback (SPEC Q27): only if the raw records of m5_full are lost. The two K = 5 arms of
+# the comparison Q27 explains, `eig` + llm and `eig_mc` + llm, with every other setting of
+# experiments/m5_full.toml unchanged (seed, personas, replicates, rho, models, [llm]). The rule
+# updater's rho stays because `explain-mc` replays the recorded answers with it. Not a
+# replication of the published numbers: the version (0.1.0) differs, so the fingerprint does,
+# and the models need not repeat every reply. Submit from the repo root, only after the user
+# decides to:
+#   cluster/submit.sh cluster/m13_rerun.sbatch
+
+name = "m13_rerun"
+domain = "travel"
+data_dir = "../data"
+split = "eval"
+seed = 8000
+replicates = 5
+budgets = [5]
+tau = 0.9
+selectors = ["eig"]
+updaters = ["llm"]
+phrasers = ["tpl"]
+extra_arms = ["sel=eig_mc,upd=llm,phr=tpl"]
+
+[simulator]
+kind = "llm"
+
+[selector.eig]
+rho = { open = 0.99, choice = 0.97, yesno = 0.85 }
+
+[selector.eig_mc]
+rho = { open = 0.99, choice = 0.97, yesno = 0.85 }
+shortlist = 5
+samples = 3
+
+[updater.rule]
+rho = { open = 0.79, choice = 0.83, yesno = 0.64 }
+
+[llm]
+provider = "ollama"
+base_url = "http://127.0.0.1:11434"  # replaced by ELICITOR_SERVERS_AGENT / _USER in the job
+num_ctx = 2048
+think = { agent = false }  # qwen3 thinks unless told not to; llama3.3 has no thinking mode
+timeout = 600
+
+[llm.models]
+agent = "qwen3:32b"
+user = "llama3.3:latest"  # the 70B Q4_K_M (42.5 GB); the shared model folder has no :70b tag
+
+[analysis]
+comparisons = [["sel=eig_mc,upd=llm,phr=tpl", "sel=eig,upd=llm,phr=tpl"]]

@@ -1,4 +1,5 @@
-"""Analysis of a run folder: arm tables, paired comparisons and per-turn curves (SPEC §13).
+"""Analysis of a run folder: arm tables, paired comparisons, per-turn curves (SPEC §13) and the
+slots and question types asked per turn (Q27).
 
 The unit is the persona. Every number below is computed in two steps: average an episode-level
 value over the replicates of each persona, then summarize or test across personas. The analysis
@@ -201,6 +202,35 @@ def curve_table(run: Run, metrics: list[str]) -> list[dict[str, Any]]:
     return rows
 
 
+def question_table(run: Run) -> list[dict[str, Any]]:
+    """Which slot and question type each arm asks at each turn (SPEC Q27, M13).
+
+    Counts episodes, not personas: per arm, budget and turn, the episodes that asked a question of
+    that type on that slot, out of all the arm's episodes at that budget (an episode that stopped
+    early still counts in the denominator). Rows go by arm and budget in run order, then by turn,
+    slot name and type, so the table does not depend on the order the cells were run in.
+    """
+    totals: dict[Key, int] = defaultdict(int)
+    counts: dict[tuple[str, int, int, str, str], int] = defaultdict(int)
+    for e in run.episodes:
+        totals[(e["arm"], e["budget"])] += 1
+        for t in e["turns"]:
+            q = t["question"]
+            counts[(e["arm"], e["budget"], t["turn"], q["slot"], q["kind"])] += 1
+    rows = []
+    for arm, budget in itertools.product(run.arms, run.budgets):
+        total = totals.get((arm, budget))
+        if not total:
+            continue
+        for key in sorted(k for k in counts if k[:2] == (arm, budget)):
+            rows.append(
+                {"arm": arm, "budget": budget, "turn": key[2], "slot": key[3], "kind": key[4],
+                 "episodes_asking": counts[key], "episodes": total,
+                 "share": counts[key] / total}
+            )  # fmt: skip
+    return rows
+
+
 # ---------------------------------------------------------------- output
 
 
@@ -368,6 +398,8 @@ def analyze(
         written.append(_write(out / "styles.csv", _csv(style_rows)))
     if correlations:
         written.append(_write(out / "correlations.csv", _csv(correlations)))
+    # SPEC Q27 (M13): a CSV only, so results.md and every earlier output stay as they were.
+    written.append(_write(out / "questions.csv", _csv(question_table(run))))
     figures: list[Path] = []
     if make_figures:
         from elicitor.analysis.figures import plot_curves
