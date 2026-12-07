@@ -2,7 +2,8 @@
 
 Subcommands (run, analyze, health, demo) are added milestone by milestone; see docs/SPEC.md §16.
 M1 added `run` and `make-data`, M4 `analyze` and `health`, M5 `calibrate` and `make-backstories`,
-M6 `demo`, M7 `judge` and `judge-report`, M11 `new-domain` and `check-domain`.
+M6 `demo`, M7 `judge` and `judge-report`, M11 `new-domain` and `check-domain`,
+M13 `explain-mc`.
 """
 
 import argparse
@@ -42,6 +43,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="write to results_summary/<name>/ and docs/figures/<name>/ (complete real runs only)",
     )
     analyze.add_argument("--no-figures", action="store_true", help="tables only")
+
+    explain = sub.add_parser(
+        "explain-mc", help="why eig_mc differs from eig: post-hoc, exploratory (SPEC Q27)"
+    )
+    explain.add_argument("run_dir", type=Path, help="run folder written by `elicitor run`")
+    explain.add_argument(
+        "--out", type=Path, help="table folder (default: <run_dir>/analysis/explain_mc)"
+    )
+    explain.add_argument("--arm-a", default="sel=eig_mc,upd=llm,phr=tpl", help="the eig_mc arm")
+    explain.add_argument("--arm-b", default="sel=eig,upd=llm,phr=tpl", help="the arm it beat")
+    explain.add_argument("--budget", type=int, default=5, help="budget K (default 5)")
 
     health = sub.add_parser("health", help="progress and LLM failure rates of a run (also live)")
     health.add_argument("run_dir", type=Path, help="run folder written by `elicitor run`")
@@ -145,6 +157,27 @@ def cmd_analyze(args: argparse.Namespace) -> int:
             figures_dir=args.figures,
             publish=args.publish,
             make_figures=not args.no_figures,
+        )
+    except RefusedToPublish as exc:
+        print("refusing to write committed outputs:", file=sys.stderr)
+        for reason in exc.reasons:
+            print(f"  - {reason}", file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    for path in written:
+        print(f"wrote {path}")
+    return 0
+
+
+def cmd_explain_mc(args: argparse.Namespace) -> int:
+    from elicitor.analysis.explain_mc import explain
+    from elicitor.analysis.report import RefusedToPublish
+
+    try:
+        written = explain(
+            args.run_dir, out=args.out, arm_a=args.arm_a, arm_b=args.arm_b, budget=args.budget
         )
     except RefusedToPublish as exc:
         print("refusing to write committed outputs:", file=sys.stderr)
@@ -344,6 +377,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_make_data(args)
     if args.command == "analyze":
         return cmd_analyze(args)
+    if args.command == "explain-mc":
+        return cmd_explain_mc(args)
     if args.command == "health":
         return cmd_health(args)
     if args.command == "calibrate":

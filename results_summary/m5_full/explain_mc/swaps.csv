@@ -1,0 +1,7 @@
+analytic_slot,analytic_kind,chosen_slot,chosen_kind,turns,share_of_turns
+setting,open,activity,open,240,0.2
+setting,open,budget,open,240,0.2
+setting,open,climate,open,240,0.2
+setting,open,trip_length,open,240,0.2
+setting,open,lodging,open,192,0.16
+setting,open,pace,open,48,0.04

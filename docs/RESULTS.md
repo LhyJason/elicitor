@@ -51,7 +51,8 @@ What held and what did not:
 - **`eig_mc` is the one selector that helps**, against the frozen prediction that it would not:
   +0.027 mass on truth over `eig` at K = 5 and 0.90 fewer constraint violations (both Holm
   p < 0.001). Regret and hit@1 do not change. It needs several LLM calls per candidate question,
-  so it was run at K = 5 only; why its questions do better has not been analysed.
+  so it was run at K = 5 only. A post-hoc look at why is in
+  [Why `eig_mc` did better](#why-eig_mc-did-better-exploratory).
 - **H3, the LLM updater beats the keyword updater: not supported on the primary metric.** Mass
   on truth does not differ for any selector. MAP accuracy does, for every selector: +0.04 to +0.08
   at K = 3, +0.06 to +0.10 at K = 5, +0.11 to +0.13 at K = 8 (all Holm p < 0.01). The LLM updater
@@ -75,6 +76,69 @@ What held and what did not:
 
 Limits: the users are simulated by an LLM that knows its whole profile, there is one domain, the
 belief treats slots as independent, and regret is measured on a synthetic catalog.
+
+## Why `eig_mc` did better (exploratory)
+
+This section is a post-hoc analysis (SPEC Q27), designed after the result above was known. It
+tests nothing and is not part of the frozen hypotheses: the numbers are means over the 48
+personas (replicates averaged first) with 95 % bootstrap CIs, without p-values. It reads the
+full run's own records and reply cache and makes no new model call
+(`elicitor explain-mc results/m5_full`). All 1,200 turns of `eig_mc` at K = 5 were scored again
+from the cache: the recomputed choice matched the recorded question every time and no reply was
+missing. Tables:
+[results_summary/m5_full/explain_mc/](https://github.com/LhyJason/elicitor/tree/main/results_summary/m5_full/explain_mc).
+
+The guess to check: constraint violations count only the two ordinal slots, budget and trip
+length, so `eig_mc` may simply ask about them when `eig` does not. It does, and that explains
+the violations completely. The extra mass on the truth has a second, smaller cause.
+
+- **Which slots, and when.** `eig` asks the same five questions in all 240 episodes: setting,
+  lodging, activity, climate, pace. It never asks budget or trip length. `eig_mc` asks budget at
+  turn 4 and trip length at turn 5 in all 240 episodes, and never asks setting, food or
+  transport (`slots.csv`). Its first three turns vary, but only with the replicate's seed, not
+  with the persona: each replicate asks one sequence of every persona. Final violations are
+  1.24 for `eig` and 0.34 for `eig_mc`. The `random` arms show the same link inside one
+  selector: with the LLM updater, episodes that asked neither ordinal slot end with 1.18
+  violations (40 episodes), one of them 0.73 (139), both 0.43 (61) (`violations.csv`).
+- **Which question types.** Both arms ask only open questions, at every turn (`kinds.csv`).
+  Question type plays no part.
+- **Where the sampled estimate and the analytic EIG part.** At every one of the 1,200 turns the
+  analytic EIG ranks setting first, and at every turn the Monte Carlo estimate picks another
+  question (`swaps.csv`). The analytic EIG depends only on the number of values and the open
+  question noise: 2.24 bits for the five-value slots (setting, lodging, activity), 1.92 for the
+  others. The estimate is lower for every slot and orders them differently (`mc_gap.csv`): it
+  is highest for budget (1.26) and trip length (1.24) and lowest for setting (0.67 at turn 1).
+  What the questions actually removed from the belief's entropy follows the estimate, not the
+  analytic EIG (`reading.csv`): budget 1.24 bits and trip length 1.22 are the largest gains of
+  any slot, against 0.97 to 1.16 for the others. Setting is the one slot the estimate misjudges
+  badly: asked by `eig` at turn 1 it removed 1.05 bits, while the estimate gave it 0.67. So the
+  imagined answers, read by the LLM updater, foresee what the updater will make of the real
+  answers much better than the noise model does. The noise model has one accuracy per question
+  type and cannot see that the ordinal slots are answered and read more sharply.
+- **Do the questions carry the gain on their own?** Each episode's question sequence was asked
+  again (`replay.csv`, `eig_mc` minus `eig`):
+
+  | answers and reader | mass on truth | violations |
+  |---|---|---|
+  | recorded answers, LLM updater (the run) | +0.027 [+0.019, +0.035] | −0.90 [−1.09, −0.71] |
+  | recorded answers, keyword updater | +0.019 [+0.012, +0.026] | −0.89 [−1.05, −0.72] |
+  | answers drawn from the noise model, keyword updater | −0.006 [−0.008, −0.004] | −0.92 [−1.10, −0.74] |
+
+  The violations follow the questions under every reader. The mass on the truth does not: under
+  the noise model's own answers, `eig`'s sequence is slightly better, as the analytic EIG
+  predicts. With the personas' real answers, `eig_mc`'s sequence is better even when the
+  keyword updater reads them, so most of the gain (0.019 of 0.027) comes from which questions
+  are asked, and the rest from the LLM updater reading them.
+
+In short: the noise model treats all open questions alike, so `eig` keeps asking about the
+slots with the most values. The sampled estimate sees that answers about budget and trip length
+are clearer and more useful, so `eig_mc` asks them, which removes most constraint violations
+and adds some mass on the truth. Two limits: in this run each selector used one sequence per
+replicate, so `eig` is one sequence and `eig_mc` four, and the finding is about those few
+sequences; and the estimate's advantage is that it knows the reader, not that it knows the
+recommendation. A selector planned next values questions by their effect on the recommendation
+explicitly; this result says such a selector also needs a noise model per slot, not only per
+question type, or it may keep asking the wrong slots for the same reason `eig` did.
 
 ## An LLM judge checked against the true utility
 

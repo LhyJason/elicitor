@@ -17,6 +17,10 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 - **Catalog from a CSV.** `load_catalog_csv` reads your own items from a CSV file.
 - **`elicitor calibrate --generic`** reads every calibration answer with the domain's own
   `update` prompt and with the generic one, and reports the paired difference per question type.
+- **`elicitor analyze` also writes `questions.csv`**: which slot and question type each arm asks
+  at each turn, for any run. The other tables, figures and `results.md` are unchanged.
+- **`elicitor explain-mc`** (SPEC, decision Q27): a post-hoc, exploratory look at why `eig_mc`
+  did better than `eig`, from a run's own records and reply cache, with no new model call.
 
 ### Checked
 
@@ -25,6 +29,10 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
   0.994 / 0.950 / 0.875 (open / choice / yes-no questions), against 0.994 / 0.970 / 0.838 for
   travel's own prompt, with no parse failure. The bar, set before measuring, was
   0.96 / 0.94 / 0.82 (SPEC, decision Q26).
+- Why `eig_mc` did better than `eig` in the full run: it asks about budget and trip length,
+  which `eig` never does. That removes most constraint violations and adds some mass on the
+  truth. See [Why `eig_mc` did better](https://github.com/LhyJason/elicitor/blob/main/docs/RESULTS.md#why-eig_mc-did-better-exploratory);
+  the tables are in `results_summary/m5_full/explain_mc/`.
 
 ### Unchanged
 
