@@ -12,10 +12,13 @@
 # for an agent model that is not in the shared folder, e.g. Qwen4 copied to the node's own disk
 # (SPEC Q37); AGENT_OLLAMA, optional, the `ollama` binary of the agent servers (default the one
 # on PATH): Qwen4 needs 0.40.21 or later, which cannot serve the shared read-only folder (it
-# creates manifests-v2 there; M16 smoke attempt 1), so the user's servers keep the module's;
-# SERVER_THREADS, optional, is LLAMA_ARG_THREADS for every server, so the
-# llama-server that Ollama starts takes its share of the job's cores and not every core of the
-# node.
+# creates manifests-v2 there; M16 smoke attempt 1), so the user's servers keep the module's.
+# SERVER_THREADS, optional, is LLAMA_ARG_THREADS for every server, so the llama-server that
+# Ollama starts takes its share of the job's cores and not every core of the node.
+# Every server uses CUDA only, on its own GPU: CUDA_VISIBLE_DEVICES does not hide the other GPUs
+# from Vulkan, and Ollama 0.40.21 loaded Qwen4 onto the simulator's GPU through Vulkan, where
+# llama3.3 then ran out of memory (M16 smoke attempt 2). So Vulkan is switched off, and a server
+# log that shows a Vulkan device chosen stops the job.
 # Afterwards ELICITOR_SERVERS_AGENT / _USER list the servers, OLLAMA_PIDS their process ids and
 # stop_models stops them.
 
@@ -41,7 +44,8 @@ start_server() {
     local extra=(OLLAMA_MODELS="${4:-$OLLAMA_MODELS}")
     if [[ -n "${SERVER_THREADS:-}" ]]; then extra+=(LLAMA_ARG_THREADS="$SERVER_THREADS"); fi
     port=$(python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-    env "${extra[@]}" CUDA_VISIBLE_DEVICES=$1 OLLAMA_HOST="127.0.0.1:$port" OLLAMA_NUM_PARALLEL=$2 \
+    env "${extra[@]}" OLLAMA_VULKAN=0 GGML_VK_VISIBLE_DEVICES=-1 \
+        CUDA_VISIBLE_DEVICES=$1 OLLAMA_HOST="127.0.0.1:$port" OLLAMA_NUM_PARALLEL=$2 \
         OLLAMA_MAX_LOADED_MODELS=$3 OLLAMA_KEEP_ALIVE=-1 OLLAMA_FLASH_ATTENTION=1 \
         OLLAMA_CONTEXT_LENGTH="$NUM_CTX" \
         "${5:-ollama}" serve > "logs/ollama-${SLURM_JOB_ID:-local}-gpu$1.log" 2>&1 &
@@ -101,6 +105,10 @@ else
     done
 fi
 echo "models loaded in $(( $(date +%s) - start )) s (num_ctx $NUM_CTX)"
+if grep -l "selecting.*library=Vulkan" logs/ollama-"${SLURM_JOB_ID:-local}"-gpu*.log 2>/dev/null; then
+    echo "a server put its model on a Vulkan device, not on its own CUDA GPU (logs above)" >&2
+    stop_models; return 1
+fi
 
 gpu_ok=1
 for url in $(printf '%s\n' "${agent_urls[@]}" "${user_urls[@]}" | sort -u); do
