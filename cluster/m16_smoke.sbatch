@@ -10,6 +10,10 @@
 # health. Two A40 serve the agent, Qwen4-35B-A3B (SPEC Q37), from a copy on the node's own disk;
 # two serve the simulator, llama3.3 70B, from the shared model folder. Submit from the repo root:
 #   cluster/submit.sh cluster/m16_smoke.sbatch [experiment file]
+# On two GPUs, one per model, when four are hard to get (the rate then projects a 4-GPU run at
+# twice the speed):
+#   cluster/submit.sh --gpus=2 --cpus-per-task=8 --mem=96G cluster/m16_smoke.sbatch
+# Both may wait in the queue at once: the first to start cancels the other (cluster/job_setup.sh).
 # Site settings (cluster/local.env), as for cluster/m12_qwen4.sbatch: QWEN4_MODELS, a folder that
 # holds the pulled qwen4:35b-a3b; QWEN4_OLLAMA_DIR, optional, a folder with an `ollama` of version
 # 0.40.21 or later, used for the two agent servers when the module's is older. The simulator's
@@ -46,9 +50,13 @@ start=$(date +%s)
 cp -r "$QWEN4_MODELS" "$AGENT_MODELS_DIR"
 echo "agent model copied to $AGENT_MODELS_DIR in $(( $(date +%s) - start )) s"
 
+# Half the job's GPUs serve each model: 2 + 2 as written, 1 + 1 when submitted with --gpus=2.
 # Qwen4 ran with 4 parallel slots in M12 (1.47 requests per second on one A40).
-export AGENT_GPUS=2 USER_GPUS=2 AGENT_PARALLEL=4 USER_PARALLEL=4
-export SERVER_THREADS=$(( ${SLURM_CPUS_PER_TASK:-16} / 4 ))
+gpus=$(tr ',' '\n' <<< "${CUDA_VISIBLE_DEVICES:-0,1,2,3}" | grep -c .)
+(( gpus >= 2 && gpus % 2 == 0 )) || stop "the job has $gpus GPUs; it needs an even number"
+export AGENT_GPUS=$(( gpus / 2 )) USER_GPUS=$(( gpus / 2 )) AGENT_PARALLEL=4 USER_PARALLEL=4
+export SERVER_THREADS=$(( ${SLURM_CPUS_PER_TASK:-16} / gpus ))
+echo "$gpus GPUs: $AGENT_GPUS for the agent, $USER_GPUS for the simulator"
 source cluster/serve_models.sh
 trap 'stop_models; rm -rf "$AGENT_MODELS_DIR"' EXIT
 mkdir -p "results/$name"
