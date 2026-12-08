@@ -12,18 +12,20 @@
 #   cluster/submit.sh cluster/m16_smoke.sbatch [experiment file]
 # Site settings (cluster/local.env), as for cluster/m12_qwen4.sbatch: QWEN4_MODELS, a folder that
 # holds the pulled qwen4:35b-a3b; QWEN4_OLLAMA_DIR, optional, a folder with an `ollama` of version
-# 0.40.21 or later, used for all four servers when the module's is older.
+# 0.40.21 or later, used for the two agent servers when the module's is older. The simulator's
+# servers keep the module's `ollama`: 0.40.21 cannot read the shared read-only model folder (it
+# tries to create manifests-v2 there, and every request failed with HTTP 500 in attempt 1).
 set -eo pipefail
 export CONFIG="${1:-experiments/m16_smoke.toml}"
 min_version="0.40.21"
 source cluster/job_setup.sh
-if [[ -n "${QWEN4_OLLAMA_DIR:-}" ]]; then export PATH="$QWEN4_OLLAMA_DIR:$PATH"; fi
+export AGENT_OLLAMA="${QWEN4_OLLAMA_DIR:+$QWEN4_OLLAMA_DIR/}ollama"
 name=$(basename "$CONFIG" .toml)
 
 # ---------------------------------------------------------------- preflight
 stop() { echo "PREFLIGHT: $*" >&2; exit 1; }
-version=$(ollama --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-echo "ollama $version at $(command -v ollama)"
+version=$("$AGENT_OLLAMA" --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -1)
+echo "agent: ollama $version at $(command -v "$AGENT_OLLAMA"); user: $(ollama --version 2>&1 | tail -1)"
 if [[ -z "$version" || "$(printf '%s\n' "$min_version" "$version" | sort -V | head -1)" != "$min_version" ]]; then
     stop "ollama ${version:-unknown} is older than $min_version, the first that runs Qwen4; set QWEN4_OLLAMA_DIR in cluster/local.env"
 fi
@@ -71,5 +73,5 @@ elicitor run "$CONFIG" --workers 32 --out "results/$name"
 echo "smoke run: $(( $(date +%s) - start )) s"
 elicitor health "results/$name" || true
 for url in ${ELICITOR_SERVERS_AGENT//,/ } ${ELICITOR_SERVERS_USER//,/ }; do
-    OLLAMA_HOST="${url#http://}" ollama ps
+    OLLAMA_HOST="${url#http://}" ollama ps 2>&1 || true
 done

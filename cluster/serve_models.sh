@@ -10,7 +10,10 @@
 # and a request for the other model swaps them.
 # AGENT_MODELS_DIR, optional, is the model folder of the agent servers (default OLLAMA_MODELS),
 # for an agent model that is not in the shared folder, e.g. Qwen4 copied to the node's own disk
-# (SPEC Q37); SERVER_THREADS, optional, is LLAMA_ARG_THREADS for every server, so the
+# (SPEC Q37); AGENT_OLLAMA, optional, the `ollama` binary of the agent servers (default the one
+# on PATH): Qwen4 needs 0.40.21 or later, which cannot serve the shared read-only folder (it
+# creates manifests-v2 there; M16 smoke attempt 1), so the user's servers keep the module's;
+# SERVER_THREADS, optional, is LLAMA_ARG_THREADS for every server, so the
 # llama-server that Ollama starts takes its share of the job's cores and not every core of the
 # node.
 # Afterwards ELICITOR_SERVERS_AGENT / _USER list the servers, OLLAMA_PIDS their process ids and
@@ -31,7 +34,8 @@ PY
 export OLLAMA_NOPRUNE=1  # the shared model folder is read-only
 OLLAMA_PIDS=()
 
-# start_server <gpu index> <num_parallel> <max loaded models> [model folder]: sets SERVER_URL.
+# start_server <gpu index> <num_parallel> <max loaded models> [model folder] [ollama binary]:
+# sets SERVER_URL.
 start_server() {
     local port
     local extra=(OLLAMA_MODELS="${4:-$OLLAMA_MODELS}")
@@ -40,7 +44,7 @@ start_server() {
     env "${extra[@]}" CUDA_VISIBLE_DEVICES=$1 OLLAMA_HOST="127.0.0.1:$port" OLLAMA_NUM_PARALLEL=$2 \
         OLLAMA_MAX_LOADED_MODELS=$3 OLLAMA_KEEP_ALIVE=-1 OLLAMA_FLASH_ATTENTION=1 \
         OLLAMA_CONTEXT_LENGTH="$NUM_CTX" \
-        ollama serve > "logs/ollama-${SLURM_JOB_ID:-local}-gpu$1.log" 2>&1 &
+        "${5:-ollama}" serve > "logs/ollama-${SLURM_JOB_ID:-local}-gpu$1.log" 2>&1 &
     OLLAMA_PIDS+=($!)
     SERVER_URL="http://127.0.0.1:$port"
     for _ in $(seq 1 120); do
@@ -72,7 +76,7 @@ if [[ "$AGENT_GPUS" == 0 ]]; then
     user_urls+=("$SERVER_URL")
 else
     for ((i = 0; i < AGENT_GPUS; i++)); do
-        start_server "$i" "$AGENT_PARALLEL" 1 "${AGENT_MODELS_DIR:-}" || return 1
+        start_server "$i" "$AGENT_PARALLEL" 1 "${AGENT_MODELS_DIR:-}" "${AGENT_OLLAMA:-}" || return 1
         agent_urls+=("$SERVER_URL")
     done
     for ((i = AGENT_GPUS; i < AGENT_GPUS + USER_GPUS; i++)); do
@@ -100,7 +104,7 @@ echo "models loaded in $(( $(date +%s) - start )) s (num_ctx $NUM_CTX)"
 
 gpu_ok=1
 for url in $(printf '%s\n' "${agent_urls[@]}" "${user_urls[@]}" | sort -u); do
-    ps_out=$(OLLAMA_HOST="${url#http://}" ollama ps)
+    ps_out=$(OLLAMA_HOST="${url#http://}" ollama ps 2>&1 || true)
     echo "$url"; echo "$ps_out"
     if echo "$ps_out" | tail -n +2 | grep -qv "100% GPU"; then gpu_ok=0; fi
 done
