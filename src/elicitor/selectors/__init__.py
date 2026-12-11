@@ -14,7 +14,7 @@ value and its importance level. `fixed`, `random` and `max_entropy` ask each of 
 from __future__ import annotations
 
 import random
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from elicitor.belief import Belief
@@ -24,6 +24,20 @@ if TYPE_CHECKING:
     from elicitor.llm import LLMClient
     from elicitor.questions import Question
     from elicitor.recommender import Recommender
+
+
+def selector_params(
+    name: str, params: Mapping[str, Any], llm_updater_params: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The parameters of selector `name`: its `[selector.<name>]` table, and for `eig_mc` the
+    `volunteered` of the LLM updater (`[updater.llm]`), so its reader of imagined answers reads
+    levels from value answers only if the episode's reader does (SPEC Q39)."""
+    params = dict(params)
+    if name == "eig_mc":
+        if "volunteered" in params:
+            raise ValueError("eig_mc takes volunteered from [updater.llm], not [selector.eig_mc]")
+        params["volunteered"] = bool(llm_updater_params.get("volunteered", True))
+    return params
 
 
 class Selector(Protocol):

@@ -31,7 +31,7 @@ from elicitor.personas import Persona, load_personas
 from elicitor.phrasing import Phraser, make_phraser
 from elicitor.recommender import Recommender
 from elicitor.schema import Schema, load_schema
-from elicitor.selectors import Selector, make_selector
+from elicitor.selectors import Selector, make_selector, selector_params
 from elicitor.simulator import make_simulator
 from elicitor.updaters import Updater, make_updater
 
@@ -133,7 +133,11 @@ def _run_cells(
     recommender = Recommender(schema, load_catalog(config.catalog_path))
 
     def make_cell(arm: Arm, replicate: int) -> _Cell:
-        params = config.selector_params.get(arm.selector, {})
+        params = selector_params(
+            arm.selector,
+            config.selector_params.get(arm.selector, {}),
+            config.updater_params.get("llm", {}),
+        )
         return _Cell(
             id=cell_id(arm.name, replicate),
             arm=arm,

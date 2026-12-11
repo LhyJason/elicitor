@@ -54,6 +54,7 @@ class MCEIGSelector:
         rho: float | Mapping[str, float] = 0.8,
         shortlist: int = 5,
         samples: int = 3,
+        volunteered: bool = True,
     ) -> None:
         if shortlist < 1 or samples < 1:
             raise ValueError("shortlist and samples must be positive")
@@ -63,7 +64,9 @@ class MCEIGSelector:
         self.analytic = EIGSelector(kinds=ALL_KINDS, rho=rho)
         self.shortlist = shortlist
         self.samples = samples
-        self.reader = LLMUpdater(client)
+        # The reader reads levels from value answers only if the run's LLM updater does
+        # (SPEC Q39): `volunteered` comes from `[updater.llm]`, see `selector_params`.
+        self.reader = LLMUpdater(client, volunteered=volunteered)
 
     def imagine(
         self, belief: Belief, question: Question, value: str, j: int, level: str | None = None
