@@ -122,6 +122,31 @@ def test_m16_experiment_files_load(name):
     assert len(store.fingerprint(config, None)) == 64
 
 
+def test_m17_file_is_the_frozen_grid():
+    """SPEC Q38: 11 arms on the eval personas, 5 replicates, K = 3 / 5 / 8, the 15 comparisons,
+    and the rho measured by the M16 smoke job; the smoke's models and reading."""
+    config = load_config(ROOT / "experiments" / "m17_full.toml")
+    smoke = load_config(ROOT / "experiments" / "m16_smoke.toml")
+    assert config.domain == "laptop" and config.split == "eval"
+    assert config.replicates == 5 and list(config.budgets) == [3, 5, 8]
+    assert config.selectors == smoke.selectors and config.updaters == smoke.updaters
+    assert config.extra_arms == smoke.extra_arms
+    comparisons = config.analysis["comparisons"]
+    assert len(comparisons) == 15 and len({tuple(c) for c in comparisons}) == 15
+    measured = {"open": 0.96, "choice": 0.95, "yesno": 0.87, "importance": 0.76}
+    for name in ("eig", "evoi", "eig_mc"):
+        assert config.selector_params[name]["rho"] == measured
+    assert config.updater_params["rule"]["rho"] == {
+        "open": 0.72,
+        "choice": 0.73,
+        "yesno": 0.54,
+        "importance": 0.45,
+    }
+    assert config.updater_params["llm"] == {"volunteered": False}
+    assert config.llm == smoke.llm
+    assert len(store.fingerprint(config, None)) == 64
+
+
 def test_smoke_reads_levels_from_importance_questions_only():
     """SPEC Q37: the LLM updater of the laptop runs does not read volunteered levels, and the
     agent is Qwen4."""
