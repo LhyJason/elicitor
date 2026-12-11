@@ -284,6 +284,7 @@ class MCResult:
 
 def mc_scores(run: Run, setting: Setting, arm: str, budget: int, client: LLMClient) -> MCResult:
     """Every shortlist of the `eig_mc` arm, scored again by both estimates (SPEC §7)."""
+    from elicitor.selectors import selector_params
     from elicitor.selectors.eig import TIE
     from elicitor.selectors.eig_mc import MCEIGSelector
 
@@ -291,7 +292,9 @@ def mc_scores(run: Run, setting: Setting, arm: str, budget: int, client: LLMClie
     if parsed.selector != "eig_mc":
         raise ValueError(f"arm A must use the eig_mc selector, got {arm}")
     config = setting.config
-    params = config.selector_params.get("eig_mc", {})
+    params = selector_params(
+        "eig_mc", config.selector_params.get("eig_mc", {}), config.updater_params.get("llm", {})
+    )
     updater_params = config.updater_params.get(parsed.updater, {})
     result = MCResult()
     selectors: dict[int, MCEIGSelector] = {}

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from elicitor import resources
+from elicitor import resources, selectors
 from elicitor.belief import Belief
 from elicitor.catalog import Item, load_catalog
 from elicitor.episode import BUDGET, CONFIDENT, EXHAUSTED, Turn
@@ -85,7 +85,11 @@ class Session:
                 client=client,
                 seed=seed,
                 recommender=self._recommender,
-                **(selector_params or {}),
+                **selectors.selector_params(
+                    selector,
+                    selector_params or {},
+                    (updater_params or {}) if updater == "llm" else {},
+                ),
             )
             if isinstance(selector, str)
             else selector
