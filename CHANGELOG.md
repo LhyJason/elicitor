@@ -34,8 +34,9 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
   catalog and works on any schema.
 - **A laptop domain** (`data/laptop/`, SPEC decision Q36): 14 slots with 2 to 8 values each,
   priors that are not uniform and importance levels whose prior differs by slot, built so that
-  the order of the questions can matter. It has no prompts of its own and ships in the wheel.
-  Its priors and weights are made up, not measured on real shoppers.
+  the order of the questions can matter. It has no prompts of its own and ships in the wheel,
+  with frozen backstories written by llama3.3. Its priors and weights are made up, not
+  measured on real shoppers.
 - **Personas follow a slot's prior.** `make-data` now draws a slot's values in proportion to its
   `prior` when the schema sets one. Slots with a uniform prior are drawn exactly as before, so
   travel's personas and every existing persona file are unchanged.
