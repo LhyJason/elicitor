@@ -109,6 +109,15 @@ picks the right value more often than the keyword updater without putting more p
 it, and an LLM judge checked against the true utility tracks it closely (Spearman 0.87) but
 changes its verdict with the order of the two items in 28 % of pairs.
 
+A second full run (version 0.2.0, 7,440 episodes, hypotheses frozen before it) uses a laptop
+domain built so that question order can matter: 14 slots, uneven priors and an importance
+weight per slot. There `eig` beats random order clearly but not the schema's fixed order, which
+happens to ask the five constraint slots first and has the fewest violations. `evoi`, which
+picks the question expected to improve the recommendation most, lowers regret fastest in the
+first turns, but its edge over `eig` is not significant at any budget. No principled selector
+ever asked how much a slot matters, so none learned the weights. Of the five frozen claims only
+`eig` = `max_entropy` holds as stated; three hold in part and the one about `evoi` does not.
+
 Every hypothesis as the runs found it, the tests, the limits and the judge study:
 [docs/RESULTS.md](https://github.com/LhyJason/elicitor/blob/main/docs/RESULTS.md).
 
