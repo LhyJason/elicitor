@@ -1,9 +1,12 @@
 # Results
 
-Results of the two published studies of [Elicitor](https://github.com/LhyJason/elicitor): the
-full run that compares the question selectors and belief updaters, and the LLM-judge study
-built on it. Both were made with version 0.0.1 of the code; the hypotheses were frozen in
-[docs/SPEC.md](https://github.com/LhyJason/elicitor/blob/main/docs/SPEC.md) before each run.
+Results of the published studies of [Elicitor](https://github.com/LhyJason/elicitor): the
+full run on trip planning that compares the question selectors and belief updaters, and the
+LLM-judge study built on it, both made with version 0.0.1 of the code; and the full run on a
+laptop domain with importance weights, made with version 0.2.0
+([Laptops](#laptops-weighted-slots-and-a-selector-that-aims-at-regret)). The hypotheses were
+frozen in [docs/SPEC.md](https://github.com/LhyJason/elicitor/blob/main/docs/SPEC.md) before
+each run.
 
 ## Selectors and updaters
 
@@ -178,3 +181,126 @@ call (SPEC Q13); the tests are as above. Complete tables:
   0.8 points more.
 
 ![Mean judge score against true utility](https://raw.githubusercontent.com/LhyJason/elicitor/main/docs/figures/m7_judge/score_vs_utility.png)
+
+## Laptops: weighted slots and a selector that aims at regret
+
+Travel left question order little room to matter (nine slots, flat priors, equal weights). The
+laptop domain (SPEC Q36) is built so that it can: 14 slots of 2 to 8 values (five of them
+ordinal constraints: budget, screen size, weight, memory, storage), priors that are not uniform,
+and an importance level per slot (minor 0.5, normal 1, major 2) with a prior of its own. The
+colour is the most uncertain slot at the prior and the one that matters least. Regret is the
+utility the top recommendation loses against the best catalog item under the shopper's true
+weights. Beside the selectors of travel it adds `evoi`, which scores a question by how much it is
+expected to improve the recommendation rather than the belief, and the `importance` question
+("how much does the screen size matter to you?").
+
+Full run with version 0.2.0: 11 arms × 48 evaluation personas × 5 replicates at K = 3, 5 and 8
+(7,440 episodes), 5.4 hours on 4 A40 GPUs (Slurm job 833361). The agent's roles ran on
+Qwen4-35B-A3B and the simulated shopper on llama3.3 70B (SPEC Q37). Of about 610,000 LLM requests,
+14,606 reached a model and the rest came from the reply cache; none failed and none failed to
+parse. The LLM updater reads importance levels from importance questions only, not from value
+answers (Q37). The hypotheses L1–L5 were frozen before any LLM call on the domain (SPEC Q38). The
+tests are as for travel: persona means over replicates, paired Wilcoxon over the 48 personas, Holm
+per metric over the 15 comparisons and their budgets (41 tests a metric). Complete tables:
+[results_summary/m17_full/results.md](https://github.com/LhyJason/elicitor/blob/main/results_summary/m17_full/results.md).
+
+At K = 5 (`max_entropy` gave exactly the numbers of `eig` with either updater):
+
+| selector | updater | regret | mass on truth | MAP accuracy | violations |
+|---|---|---|---|---|---|
+| `fixed` | `llm` | 0.209 | **0.489** | 0.592 | **1.35** |
+| `random` | `llm` | 0.212 | 0.383 | 0.492 | 2.27 |
+| `eig` | `llm` | 0.113 | 0.469 | **0.619** | 2.78 |
+| `evoi` | `llm` | **0.096** | 0.441 | 0.542 | 2.63 |
+| `eig_mc` | `llm` | 0.111 | 0.482 | 0.599 | 2.43 |
+| `fixed` | `rule` | 0.226 | 0.442 | 0.554 | 1.56 |
+| `random` | `rule` | 0.224 | 0.363 | 0.471 | 2.37 |
+| `eig` | `rule` | 0.110 | 0.463 | 0.605 | 2.83 |
+| `evoi` | `rule` | 0.119 | 0.412 | 0.511 | 2.60 |
+
+Violations count the ordinal slots on which the top recommendation breaks the shopper's
+constraint (0 to 5), whatever the shopper's importance level on the slot.
+
+![Regret of the top item per turn, K = 8](https://raw.githubusercontent.com/LhyJason/elicitor/main/docs/figures/m17_full/curve_regret_K8.png)
+
+The frozen hypotheses:
+
+- **L1, `evoi` has lower regret than `eig`, most at K = 8: not confirmed.** With the LLM updater
+  `evoi` is ahead at every budget, but not significantly: −0.014, −0.017 and −0.016 at K = 3, 5
+  and 8 (unadjusted p 0.42, 0.11 and 0.19; Holm p = 1). With the rule updater it is ahead at
+  K = 3 (−0.015) and behind at K = 5 and 8 (+0.009, +0.002), none significant. The gap does not
+  grow with K. As expected and not held against it, `evoi` puts less mass on the truth than `eig`:
+  −0.023 to −0.080 (all Holm p < 0.001).
+- **L2, `eig` beats `fixed` and `random` on mass on truth at K = 5 and 8: not confirmed.** It
+  holds against `random` with either updater (+0.086 and +0.146 with the LLM updater, +0.100 and
+  +0.139 with the rule updater; all Holm p < 0.001). It fails against `fixed`: with the LLM
+  updater `eig` is *below* `fixed` at K = 5 (−0.020, Holm p < 0.001) and level at K = 8 (−0.007,
+  Holm p = 1); with the rule updater it is above at K = 5 (+0.021, Holm p < 0.001) but not
+  significantly at K = 8 (+0.010, Holm p = 0.85).
+- **L3, `eig` equals `max_entropy` within noise: confirmed.** At K = 3 and 5 the two gave the
+  same metrics for all 48 personas with either updater. At K = 8 they part in a few episodes;
+  the difference in mass on truth is +0.0003 with the LLM updater and −0.0025 with the rule
+  updater (Holm p = 1).
+- **L4, at K = 5 `eig_mc` has fewer violations than `eig` and is not better than `evoi` on
+  regret: not confirmed.** `eig_mc` has 0.34 fewer violations (2.43 against 2.78, CI −0.60 to
+  −0.10), but this does not survive Holm (unadjusted p = 0.014, Holm p = 0.48). The second half
+  holds: its regret, 0.111, is not below `evoi`'s 0.096 (+0.015, p = 0.24).
+- **L5, the LLM updater beats the rule updater on mass on truth for every selector: not
+  confirmed as frozen; it holds at K = 8.** For `fixed`, `random` and `evoi` it holds at every
+  budget (+0.012 to +0.058, all Holm p ≤ 0.022). For `eig` and `max_entropy` it holds at K = 8
+  (+0.040 and +0.037, Holm p < 0.001) but not at K = 3 or 5 (+0.005 and +0.006, Holm p ≥ 0.85).
+- **Descriptive, no test: importance questions.** Neither `evoi` nor `eig` asked an importance
+  question at any budget, with either updater (0 of 3,840 turns each). Only `random` asked them,
+  in 46 % to 49 % of its turns.
+
+Limits: the shoppers are simulated by an LLM that knows its whole profile; the priors, the
+importance levels and their weights are invented for the domain, not measured on real shoppers,
+and the personas are drawn from the same prior the agent starts from, so the agent's prior is
+right on average; there is one synthetic catalog of 200 items and one agent model; the belief
+treats slots as independent. Holm over 41 tests a metric is conservative: several of the
+unconfirmed claims have the predicted sign and an unadjusted p below 0.05.
+
+### What the laptop run shows beyond the hypotheses (exploratory)
+
+Post-hoc readings of the same run, written after the results above were known. They test
+nothing: the numbers are means over the 48 personas or counts over episodes, read from
+`episodes.jsonl`, `questions.csv` and `curves.csv`
+([results_summary/m17_full/](https://github.com/LhyJason/elicitor/tree/main/results_summary/m17_full)).
+
+- **No selector learned the weights.** Because the LLM updater reads levels only from importance
+  questions (Q37) and only `random` asked any, the importance mass stays at its prior value,
+  0.431, for every arm but `random` (0.446 to 0.513). `evoi` therefore ranks questions by the
+  *prior* expected weights; what separates it from `eig` is which slots it asks, not what it
+  learns about the weights.
+- **`evoi` aims early and then repeats itself.** It opens with the main use in every episode and
+  then mostly asks the operating system: two of the three slots most likely to be major (the
+  budget is the third). Its regret falls
+  fastest: after one question it is 0.208 against `eig`'s 0.288 (K = 8, LLM updater), because
+  `eig` opens with the colour, which moves the belief most and the recommendation least. But
+  `evoi` asks again about a slot it has already asked in 18 % to 30 % of its turns with the LLM
+  updater (19 % to 38 % with the rule updater), mostly as a choice question on the main use or
+  the operating system, so in 5 turns it covers 3.8 distinct slots against `eig`'s 5. By turn 5
+  the gap is down to 0.017, and at K = 8 it ends at 0.016.
+- **The schema's order happens to ask the constraints first.** `fixed` asks budget, screen size,
+  weight, memory and storage first, so by K = 5 it has asked all five ordinal slots, while `eig`
+  and `max_entropy` ask one (the budget) by K = 5 and two by K = 8, and `evoi` fewer than one.
+  `fixed` has the fewest violations at every budget (1.35 against 2.78 for `eig` at K = 5 with
+  the LLM updater, Holm p < 0.001) and, once it reaches the main use and the operating system at
+  turns 6 and 7, the lowest regret of any arm at K = 8 (0.073 against 0.097 for `eig`; unadjusted
+  p = 0.037, Holm p = 1). Its lead on mass on truth at K = 5 with the LLM updater probably comes
+  from the same order, but this run does not separate the causes.
+- **`eig_mc` asks the budget at turn 2 in every episode,** as a choice question, after the main
+  use at turn 1, then the screen size or the ports and the operating system. It asks two ordinal
+  slots per episode, has the highest mass on truth at K = 5 (0.482, +0.013 over `eig`, Holm
+  p < 0.001) and fewer violations than `eig`, as in travel, though here the violation gap is
+  smaller and not significant after Holm. Its imagined answers are read as the episode's
+  updater reads them, without levels from value answers (SPEC Q39).
+- **The LLM updater does not lower regret.** No selector's regret differs between the two
+  updaters after Holm at any budget; the largest gaps are −0.028 for `fixed` and −0.023 for
+  `evoi` (LLM updater lower, unadjusted p 0.025 and 0.037).
+
+In short: on a domain where order can matter, it does, but not in the way frozen. Expected
+information gain beats random order and covers more slots than `evoi`, yet loses to a schema
+order that happens to ask the constraints first. `evoi`, the selector aimed at regret, gets there
+sooner but not further, because it never asks about the weights it relies on and spends turns
+re-asking the slots it already believes matter most.
