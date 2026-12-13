@@ -1,11 +1,10 @@
 # Your own domain
 
-Elicitor ships with one domain, travel planning, but the agent knows nothing about travel: a
-domain is a folder with one file, `schema.toml`, that lists what the agent can ask about. This page
-shows how to write one and run the agent on it.
-
-> Custom domains come with 0.2.0, which is not released yet. Until then, install Elicitor from
-> source: `pip install git+https://github.com/LhyJason/elicitor`.
+Elicitor ships with two domains, travel planning and choosing a laptop, but the agent knows
+nothing about either: a domain is a folder with one file, `schema.toml`, that lists what the agent
+can ask about. This page shows how to write one and run the agent on it. The laptop domain
+([`data/laptop/`](https://github.com/LhyJason/elicitor/tree/main/data/laptop)) is a complete
+example with importance levels and no prompts of its own.
 
 The design is in [`SPEC.md`](https://github.com/LhyJason/elicitor/blob/main/docs/SPEC.md),
 decisions Q24 (prompts) and Q25 (commands and catalog).
@@ -228,8 +227,10 @@ use these, filled from the schema:
 | `$near_miss_rule` | a rule line naming the ordinal slots ("a near miss is better than a far miss"), empty without any |
 
 The other placeholders are filled per call; copy the generic file of a role to see which. The
-generic prompts are travel's prompts with travel taken out. Whether they read answers as well as
-travel's own is measured on a real model before 0.2.0 is released.
+generic prompts are travel's prompts with travel taken out. On travel's 12 development personas,
+with qwen3:32b as the reader, the generic `update` prompt read answers as their true outcome with
+an estimated probability of 0.994 / 0.950 / 0.875 (open / choice / yes-no questions), against
+0.994 / 0.970 / 0.838 for travel's own prompt (SPEC Q26).
 
 If you write your own `update.txt`, `elicitor calibrate <experiment file> --generic` tells you
 whether it reads better than the generic one: every calibration answer is read by both, and
