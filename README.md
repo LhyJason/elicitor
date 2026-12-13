@@ -76,6 +76,11 @@ One episode is a dialogue of at most K questions:
 5. **Recommendation.** The catalog is ranked by expected utility under the belief and scored
    against the true preferences: regret, hit@k and constraint violations.
 
+A schema may also give each slot an importance level that the agent does not know, as the
+laptop domain does. The agent can then ask how much a slot matters, utility and regret weigh each
+slot by the user's true level, and the selector `evoi` asks the question expected to improve the
+recommendation most rather than the belief.
+
 Question wording is a template by default; LLM rewording is one ablation. The full design and
 every decision taken along the way are in [docs/SPEC.md](https://github.com/LhyJason/elicitor/blob/main/docs/SPEC.md).
 
@@ -115,8 +120,9 @@ weight per slot. There `eig` beats random order clearly but not the schema's fix
 happens to ask the five constraint slots first and has the fewest violations. `evoi`, which
 picks the question expected to improve the recommendation most, lowers regret fastest in the
 first turns, but its edge over `eig` is not significant at any budget. No principled selector
-ever asked how much a slot matters, so none learned the weights. Of the five frozen claims only
-`eig` = `max_entropy` holds as stated; three hold in part and the one about `evoi` does not.
+ever asked how much a slot matters, so none learned the weights. Of the five hypotheses frozen
+before the run (L1 to L5), only L3, `eig` = `max_entropy`, was confirmed; L2, L4 and L5 hold in
+part, and L1, the one about `evoi`, does not.
 
 Every hypothesis as the runs found it, the tests, the limits and the judge study:
 [docs/RESULTS.md](https://github.com/LhyJason/elicitor/blob/main/docs/RESULTS.md).
@@ -194,11 +200,27 @@ client = build_client(config.llm, config.prompts_dir, "llm_cache.sqlite")
 session = Session.from_config(config, updater="llm", client=client)
 ```
 
-The travel domain's schema, catalog and prompts ship with the package. A domain of your own
-needs only a `schema.toml`: `elicitor new-domain` writes a commented one, `elicitor check-domain`
-checks it, and every LLM role falls back to a generic prompt worded from the schema. See
-[Your own domain](https://github.com/LhyJason/elicitor/blob/main/docs/DOMAINS.md). This is on
-`main` and comes with 0.2.0; the 0.1.0 on PyPI still needs a domain's own prompt files.
+Two domains ship with the package: travel (schema, catalog and prompts) and laptops (schema and
+catalog, with the generic prompts). The laptop domain has importance levels, so `evoi` has
+something to aim at:
+
+```python
+from elicitor import Session, load_catalog, load_schema
+from elicitor.resources import domain_dir
+
+laptop = domain_dir("laptop")
+session = Session(
+    load_schema(laptop / "schema.toml"),
+    catalog=load_catalog(laptop / "catalog.jsonl"),
+    selector="evoi",
+    budget=5,
+)
+```
+
+A domain of your own needs only a `schema.toml`: `elicitor new-domain` writes a commented one,
+`elicitor check-domain` checks it, and every LLM role falls back to a generic prompt worded from
+the schema. See
+[Your own domain](https://github.com/LhyJason/elicitor/blob/main/docs/DOMAINS.md).
 
 ## Running the full experiment
 
