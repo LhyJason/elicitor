@@ -127,6 +127,9 @@ part, and L1, the one about `evoi`, does not.
 Every hypothesis as the runs found it, the tests, the limits and the judge study:
 [docs/RESULTS.md](https://github.com/LhyJason/elicitor/blob/main/docs/RESULTS.md).
 
+The story behind these results, in English and Chinese:
+[docs/blog](https://github.com/LhyJason/elicitor/tree/main/docs/blog).
+
 ## Quick start
 
 From a clone of the repo:
